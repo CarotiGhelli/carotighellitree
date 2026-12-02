@@ -549,7 +549,10 @@
     if (viewState.mode === "all" || !viewState.focusId || !g.byId[viewState.focusId]) return { visible: null, branch: {}, g };
     const vis = new Set([viewState.focusId]);
     const up = viewState.mode === "descendants" ? 0 : viewState.mode === "ancestors" ? 99 : viewState.upGens;
-    const down = viewState.mode === "ancestors" ? 0 : viewState.mode === "descendants" ? 99 : viewState.downGens;
+    // In modalità Famiglia si scende fino all'ULTIMA foglia (tutta la discendenza del
+    // focus), oltre gli ascendenti immediati mostrati sopra: cliccando una persona la
+    // si vede con tutta la sua prole fino all'ultimo discendente.
+    const down = viewState.mode === "ancestors" ? 0 : 99;
     // Biforcazione ascendente: da una coppia si prosegue verso l'alto UNA linea sola
     // (di default il marito → patrilineare). Espandere un coniuge (expUp) fa da
     // interruttore: si segue la SUA linea e si nasconde quella del partner. Così le due
