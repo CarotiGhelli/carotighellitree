@@ -4,6 +4,9 @@ Thumbs.db
 node_modules/
 .env
 
+# Impostazioni locali di Claude Code
+.claude/
+
 # Dati personali / backup dell'albero — non pubblicare nel repo
 RECUPERO-albero-struttura.json
 *-backup.json
