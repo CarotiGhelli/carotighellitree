@@ -25,7 +25,7 @@
   let lastKnownRev = 0; // ultima versione del documento vista da questo dispositivo (rilevamento conflitti)
 
   const CARD_W = 160, CARD_H = 64;
-  const H_GAP = 26, COUPLE_GAP = 26, V_GAP = 116, TREE_GAP = 80;
+  const H_GAP = 42, COUPLE_GAP = 26, V_GAP = 176, TREE_GAP = 80;
   const SETTLE_ITERS = 0; // rifinitura: la riserva ricorsiva è già pulita
 
   // ============================================================ UTIL
@@ -641,6 +641,9 @@
   // "cerniera" con una bella famiglia attorno), preferendo la più recente.
   function pickDefaultFocus() {
     if (!state.persons.length) return null;
+    // Punto di partenza dell'albero: Carlo Caroti Ghelli (capostipite della famiglia).
+    const carlo = state.persons.find((p) => (fullName(p) || "").toLowerCase() === "carlo caroti ghelli");
+    if (carlo) return carlo.id;
     const g = buildGraph();
     let best = state.persons[0].id, bestScore = -Infinity;
     for (const p of state.persons) {
@@ -673,7 +676,7 @@
     // Le dinastie più numerose per prime; a parità, ordine alfabetico.
     withCount.sort((a, b) => b.n - a.n || fullName(a.p).localeCompare(fullName(b.p), "it"));
 
-    const GAP_X = 36, GAP_Y = 50;
+    const GAP_X = 66, GAP_Y = 100;
     const avail = Math.max(CARD_W, (viewportEl.clientWidth || 1000) - 80);
     const cols = Math.max(3, Math.floor((avail + GAP_X) / (CARD_W + GAP_X)));
     const pos = {}, countsById = {};
