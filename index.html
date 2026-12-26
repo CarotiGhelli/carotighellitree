@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Albero Genealogico — Caroti Ghelli</title>
-  <link rel="stylesheet" href="styles.css?v=43" />
+  <link rel="stylesheet" href="styles.css?v=44" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -97,6 +97,12 @@
       <p>Premi <strong>+ Persona</strong> per iniziare, oppure <strong>Importa GEDCOM</strong>.</p>
     </div>
     <div class="hint-pan">Trascina per spostare · rotellina/pizzico per zoom · clic = scheda persona · doppio clic = centra · doppio clic sullo sfondo = adatta</div>
+    <div id="zoomCtl" class="zoom-ctl">
+      <button id="zoomIn" class="zc-btn" title="Ingrandisci">＋</button>
+      <button id="zoomOut" class="zc-btn" title="Riduci">－</button>
+      <button id="zoomFit" class="zc-btn" title="Adatta allo schermo">⤢</button>
+      <button id="zoomFocus" class="zc-btn" title="Torna alla persona principale">◎</button>
+    </div>
     <div id="minimap" class="minimap">
       <button id="minimapToggle" class="mm-toggle" title="Mostra/nascondi minimappa">🗺</button>
       <div class="mm-canvas-wrap"><canvas id="minimapCanvas" width="150" height="100"></canvas></div>
@@ -238,7 +244,7 @@
 
   <script src="firebase-config.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="gedcom.js?v=43"></script>
-  <script src="app.js?v=43"></script>
+  <script src="gedcom.js?v=44"></script>
+  <script src="app.js?v=44"></script>
 </body>
 </html>

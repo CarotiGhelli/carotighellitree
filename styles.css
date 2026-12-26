@@ -565,3 +565,15 @@ html, body {
 /* Il suggerimento di pan va in alto a sinistra per non sovrapporsi alla legenda */
 .hint-pan { left: 12px; top: 12px; bottom: auto; }
 
+/* Controlli zoom laterali */
+.zoom-ctl { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); z-index: 16; display: flex; flex-direction: column; gap: 6px; }
+.zc-btn {
+  width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line);
+  background: rgba(255,255,255,.96); box-shadow: var(--shadow); color: var(--ink);
+  font-size: 18px; font-weight: 700; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.zc-btn:hover { background: #f3f6f9; }
+.zc-btn:active { transform: translateY(1px); }
+@media (max-width: 700px) { .zc-btn { width: 44px; height: 44px; font-size: 20px; } }
+

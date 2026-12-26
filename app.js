@@ -1015,6 +1015,7 @@
 
     // --- Connettori SVG ---
     const segs = [];
+    const labels = []; // etichette sullo sfondo (es. anno di matrimonio tra i coniugi)
     const buses = []; // un "binario" orizzontale per famiglia (genitori -> figli)
     for (const fam of families) {
       const parents = [fam.husb, fam.wife].filter((x) => x && pos[x]);
@@ -1031,6 +1032,8 @@
           segs.push({ x1: lp.x + CARD_W, y1: lp.y + CARD_H / 2, x2: rp.x, y2: rp.y + CARD_H / 2 });
           midX = (lp.x + CARD_W + rp.x) / 2; bottomY = lp.y + CARD_H;
           startY = lp.y + CARD_H / 2; // parte dal collegamento tra i coniugi: niente vuoto tra le due carte
+          const my = yearOf(f.marriageDate);
+          if (my != null) labels.push({ x: midX, y: lp.y + CARD_H / 2, text: String(my) });
         } else {
           // Coppia "spezzata" (es. matrimonio multiplo): niente linea orizzontale lunga.
           // Aggancio i figli al genitore più vicino a loro.
@@ -1077,9 +1080,12 @@
         segs.push({ x1: cx, y1: b.busY, x2: cx, y2: pos[c].y });
       }
     }
+    const labelsSvg = labels.map((l) =>
+      `<text x="${l.x.toFixed(1)}" y="${(l.y - 3).toFixed(1)}" font-size="8" text-anchor="middle" fill="#6b7785" paint-order="stroke" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round">${l.text}</text>`
+    ).join("");
     const linksSvg = segs.map((s) =>
       `<line x1="${s.x1.toFixed(1)}" y1="${s.y1.toFixed(1)}" x2="${s.x2.toFixed(1)}" y2="${s.y2.toFixed(1)}" stroke="#9aa7b2" stroke-width="2" stroke-linecap="round"/>`
-    ).join("");
+    ).join("") + labelsSvg;
 
     return { pos, segs, linksSvg, width: maxX, height: maxY };
   }
@@ -1255,9 +1261,7 @@
       const upExpand = !info.upShown && info.hasUp;
       const upCollapse = info.upShown && viewState.expUp[p.id];
       if (upExpand || upCollapse) el.appendChild(makeBranchArrow(p.id, "up", info, upExpand));
-      const downExpand = !info.downShown && info.hasDown;
-      const downCollapse = info.downShown && viewState.expDown[p.id];
-      if (downExpand || downCollapse) el.appendChild(makeBranchArrow(p.id, "down", info, downExpand));
+      if (info.hasDown) el.appendChild(makeDownToggle(p.id, info, !!viewState.colDown[p.id]));
     } else if (!focusMode) {
       // 'all': comportamento storico — aggiungi figlio (sotto) + scelta linea M/F (sopra)
       const add = document.createElement("div");
@@ -1286,6 +1290,22 @@
       ? (dir === "up" ? `Mostra ascendenti${hidden ? " (" + hidden + ")" : ""}` : `Mostra discendenti${hidden ? " (" + hidden + ")" : ""}`)
       : (dir === "up" ? "Nascondi ascendenti" : "Nascondi discendenti");
     b.addEventListener("click", (e) => { e.stopPropagation(); toggleBranch(id, dir); });
+    return b;
+  }
+
+  // Pulsante per comprimere/espandere l'intero ramo discendente di una persona.
+  function makeDownToggle(id, info, collapsed) {
+    const b = document.createElement("div");
+    b.className = `branch-arrow card-child down` + (collapsed ? "" : " open");
+    const n = info.hiddenDown || 0;
+    b.textContent = collapsed ? (n > 0 ? "+" + n : "+") : "–";
+    b.title = collapsed ? `Mostra discendenti (${n} nascosti)` : "Nascondi discendenti";
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (viewState.colDown[id]) delete viewState.colDown[id];
+      else viewState.colDown[id] = true;
+      saveViewState(); render(true);
+    });
     return b;
   }
 
@@ -1332,7 +1352,7 @@
   function setupPanZoom() {
     let drag = false, sx = 0, sy = 0, ox = 0, oy = 0;
     viewportEl.addEventListener("mousedown", (e) => {
-      if (e.target.closest(".card") || e.target.closest(".add-btn")) return;
+      if (e.target.closest(".card, .add-btn, .zoom-ctl, .minimap, .legend")) return;
       drag = true; sx = e.clientX; sy = e.clientY; ox = view.x; oy = view.y;
       viewportEl.classList.add("panning");
     });
@@ -1345,7 +1365,7 @@
 
     // Doppio clic (o doppio tocco) sullo sfondo = adatta l'albero allo schermo
     // (sostituisce il vecchio pulsante "Adatta").
-    const isBackground = (t) => !t.closest(".card, .add-btn, .collapse-btn, .minimap, .empty-hint");
+    const isBackground = (t) => !t.closest(".card, .add-btn, .collapse-btn, .branch-arrow, .zoom-ctl, .minimap, .legend, .empty-hint");
     viewportEl.addEventListener("dblclick", (e) => { if (isBackground(e.target)) fitToScreen(true); });
     let lastTap = 0;
     viewportEl.addEventListener("touchend", (e) => {
@@ -1364,7 +1384,7 @@
     const tDist = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     viewportEl.addEventListener("touchstart", (e) => {
       if (e.touches.length === 1) {
-        if (e.target.closest(".card") || e.target.closest(".add-btn") || e.target.closest(".collapse-btn")) return;
+        if (e.target.closest(".card, .add-btn, .collapse-btn, .branch-arrow, .zoom-ctl, .minimap, .legend")) return;
         tPan = { sx: e.touches[0].clientX, sy: e.touches[0].clientY, ox: view.x, oy: view.y };
       } else if (e.touches.length === 2) {
         tPan = null;
@@ -1400,6 +1420,7 @@
     });
   }
 
+  function zoomCenter(factor) { zoomAt(viewportEl.clientWidth / 2, viewportEl.clientHeight / 2, factor); }
   function zoomAt(mx, my, factor) {
     const ns = Math.min(2.5, Math.max(0.5, view.scale * factor));
     const k = ns / view.scale;
@@ -3133,6 +3154,12 @@
         lgBtn.textContent = collapsed ? "Legenda ▾" : "Legenda ▴";
       });
     }
+    // Controlli zoom
+    const zi = $("#zoomIn"), zo = $("#zoomOut"), zf = $("#zoomFit"), zg = $("#zoomFocus");
+    if (zi) zi.addEventListener("click", () => zoomCenter(1.2));
+    if (zo) zo.addEventListener("click", () => zoomCenter(1 / 1.2));
+    if (zf) zf.addEventListener("click", () => fitToScreen(true));
+    if (zg) zg.addEventListener("click", () => { if (viewState.focusId) centerOnPerson(viewState.focusId, true); else fitToScreen(true); });
     $("#modalClose").addEventListener("click", closeModal);
     // Scheda persona: chiusura con X, clic fuori (overlay) o tasto Esc.
     $("#detailClose").addEventListener("click", closeDetail);
