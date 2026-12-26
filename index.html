@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Albero Genealogico — Caroti Ghelli</title>
-  <link rel="stylesheet" href="styles.css?v=34" />
+  <link rel="stylesheet" href="styles.css?v=35" />
 </head>
 <body>
 
@@ -89,7 +89,7 @@
       <p>L'albero è vuoto.</p>
       <p>Premi <strong>+ Persona</strong> per iniziare, oppure <strong>Importa GEDCOM</strong>.</p>
     </div>
-    <div class="hint-pan">Trascina per spostare · rotellina/pizzico per zoom · clic = centra · doppio clic = famiglia stretta · doppio clic sullo sfondo = adatta</div>
+    <div class="hint-pan">Trascina per spostare · rotellina/pizzico per zoom · clic = scheda persona · doppio clic = centra · doppio clic sullo sfondo = adatta</div>
     <div id="minimap" class="minimap"><canvas id="minimapCanvas" width="200" height="130"></canvas></div>
   </main>
 
@@ -199,6 +199,16 @@
     </div>
   </aside>
 
+  <!-- Pannello scheda persona (sola lettura, si apre al clic sulla carta) -->
+  <div id="detailOverlay" class="overlay detail-overlay" hidden></div>
+  <aside id="detail" class="detail" hidden>
+    <div class="detail-head">
+      <h2 id="detailTitle">Scheda</h2>
+      <button id="detailClose" class="btn btn-icon" title="Chiudi">✕</button>
+    </div>
+    <div id="detailBody" class="detail-body"></div>
+  </aside>
+
   <!-- Firebase SDKs (app + firestore + auth: login Google per chi modifica + storage: foto) -->
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
@@ -206,7 +216,7 @@
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-storage-compat.js"></script>
 
   <script src="firebase-config.js"></script>
-  <script src="gedcom.js?v=34"></script>
-  <script src="app.js?v=34"></script>
+  <script src="gedcom.js?v=35"></script>
+  <script src="app.js?v=35"></script>
 </body>
 </html>

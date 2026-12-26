@@ -14,14 +14,22 @@ push su GitHub.
 
 ## Cosa puoi fare
 - **+ Persona**: aggiunge una nuova persona e ne apre la scheda.
-- **Clic su una carta**: apre la scheda per modificare nome, cognome, sesso, date e luoghi
-  di nascita/morte, note e **foto** (caricata dal tuo computer).
-- **Pulsante `+` sotto ogni carta**: aggiunge rapidamente un figlio/a.
+- **Clic su una carta**: apre la **scheda di sola lettura** con tutti i dati (date, luoghi,
+  età, genitori, fratelli, coniugi con data di matrimonio, figli, note, foto, fonte).
+  I nomi dei parenti sono cliccabili; la persona resta evidenziata nell'albero e la scheda
+  si chiude con **✕**, clic fuori o **Esc**. Doppio clic sulla carta = centra nell'albero.
+- **Matita ✎** sulla carta o pulsante **✎ Modifica** nella scheda: apre il modulo di modifica
+  (nome, cognome, sesso, date e luoghi, note, **foto**, **fonte e affidabilità**).
 - Nella scheda, sezione **Relazioni**:
-  - **+ Coniuge/Partner**, **+ Figlio/a**, **+ Genitori**
+  - **+ Coniuge/Partner**, **+ Figlio/a**, **+ Genitori**: si può **creare una nuova persona**
+    oppure **collegare una persona già esistente** (selettore con ricerca per nome; non crea
+    doppioni e blocca i cicli).
   - Sulla riga di un coniuge, **+/✎ matrimonio** apre data e luogo del matrimonio.
   - **Scollega** per rimuovere una relazione (la persona non viene eliminata).
   - Clic sul nome di un parente per saltare alla sua scheda.
+- **Fonte e affidabilità**: ogni persona ha un tipo di fonte (atto, albero da verificare,
+  racconto familiare, ignota) con badge colorato e link opzionale. Menu **⋯ → 🔶 Da verificare**
+  elenca le persone con fonte da controllare.
 - **Importa GEDCOM**: carica un file `.ged` (formato standard di MyHeritage, Ancestry, ecc.).
 - **Esporta GEDCOM**: scarica l'albero in `.ged`, riapribile su altri programmi.
 - **Backup / Ripristina**: salva o ricarica una copia completa in `.json`.

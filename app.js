@@ -18,6 +18,7 @@
   let seq = 1;
   const view = { scale: 1, x: 40, y: 40 };
   let editingId = null;
+  let detailId = null; // persona attualmente aperta nella scheda di sola lettura (per evidenziarla)
   let unsubscribeSnapshot = null;
   let saveTimer = null;
   let tempPhoto = null;
@@ -1123,6 +1124,7 @@
     el.className = "card root-card " + (p.sex === "M" ? "male" : p.sex === "F" ? "female" : "unknown");
     el.style.left = pos.x + "px"; el.style.top = pos.y + "px";
     el.dataset.id = p.id;
+    if (p.id === detailId) el.classList.add("is-selected");
     const dates = formatDates(p);
     const living = !p.deceased && !p.death;
     const avatar = p.photo
@@ -1152,6 +1154,7 @@
     const el = document.createElement("div");
     el.className = "card " + (p.sex === "M" ? "male" : p.sex === "F" ? "female" : "unknown");
     if (focusMode && p.id === viewState.focusId) el.classList.add("is-focus");
+    if (p.id === detailId) el.classList.add("is-selected");
     el.style.left = pos.x + "px"; el.style.top = pos.y + "px";
     el.dataset.id = p.id;
     const dates = formatDates(p);
@@ -1169,16 +1172,16 @@
 
     el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); openEditor(p.id); });
 
-    // Clic: selezione/percorso hanno priorità. In modalità focus il clic ri-centra;
-    // in 'all' apre la scheda. Doppio clic = famiglia stretta.
+    // Clic = apre la scheda di sola lettura (e seleziona la persona); doppio clic = centra
+    // nell'albero. Modifica solo con la matita.
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       if (selectMode) { toggleSelect(p.id); return; }
       if (pathMode) { selectForPath(p.id); return; }
       clearTimeout(el._ct);
-      el._ct = setTimeout(() => { if (focusMode) setFocus(p.id); else openEditor(p.id); }, 220);
+      el._ct = setTimeout(() => { openDetail(p.id); }, 220);
     });
-    el.addEventListener("dblclick", (e) => { e.stopPropagation(); clearTimeout(el._ct); if (selectMode || pathMode) return; openFocus(p.id); });
+    el.addEventListener("dblclick", (e) => { e.stopPropagation(); clearTimeout(el._ct); if (selectMode || pathMode) return; centerOnPerson(p.id, true); });
 
     // Evidenzia la linea diretta focus <-> questa persona al passaggio del mouse
     if (focusMode && !selectMode && !pathMode) {
@@ -1425,6 +1428,7 @@
   // ============================================================ EDITOR
   function openEditor(id) {
     const p = findPerson(id); if (!p) return;
+    closeDetail(); // la scheda di lettura e la modifica non stanno mai aperte insieme
     editingId = id; tempPhoto = p.photo || null;
     $("#editorTitle").textContent = fullName(p);
     $("#fFirst").value = p.first || ""; $("#fLast").value = p.last || "";
@@ -1960,6 +1964,83 @@
     if (fc) fc.addEventListener("click", () => { closeModal(); centerOnPerson(id); });
     body.querySelector("#focusFamily").addEventListener("click", () => { closeModal(); viewState.focusId = id; setViewMode("descendants"); });
     body.querySelector("#focusEdit").addEventListener("click", () => { closeModal(); openEditor(id); });
+  }
+
+  // ============================================================ SCHEDA PERSONA (SOLA LETTURA)
+  function applyDetailSelection() {
+    cardsEl.querySelectorAll(".card").forEach((el) => el.classList.toggle("is-selected", el.dataset.id === detailId));
+  }
+  function closeDetail() {
+    detailId = null;
+    const ov = document.getElementById("detailOverlay"), d = document.getElementById("detail");
+    if (ov) ov.hidden = true;
+    if (d) d.hidden = true;
+    applyDetailSelection();
+  }
+  function openDetail(id) {
+    const p = findPerson(id); if (!p) return;
+    detailId = id;
+    renderDetail(p);
+    document.getElementById("detailOverlay").hidden = false;
+    document.getElementById("detail").hidden = false;
+    applyDetailSelection();
+  }
+  function renderDetail(p) {
+    document.getElementById("detailTitle").textContent = fullName(p);
+    const cf = familyAsChild(p.id);
+    const parents = [], siblings = [];
+    if (cf) {
+      if (cf.husb && findPerson(cf.husb)) parents.push(findPerson(cf.husb));
+      if (cf.wife && findPerson(cf.wife)) parents.push(findPerson(cf.wife));
+      for (const c of cf.children) if (c !== p.id && findPerson(c)) siblings.push(findPerson(c));
+    }
+    const unions = familiesAsSpouse(p.id).map((f) => ({ f, spouse: findPerson(partnerOf(f.id, p.id)), children: f.children.map(findPerson).filter(Boolean) }));
+    const meta = sourceMeta(p.sourceType || "ignota");
+    const age = ageOf(p);
+    const sexLabel = p.sex === "F" ? "Femmina" : p.sex === "M" ? "Maschio" : "Non specificato";
+    const avatar = p.photo
+      ? `<div class="detail-avatar" style="background-image:url('${p.photo}')"></div>`
+      : `<div class="detail-avatar">${p.sex === "F" ? "👩" : p.sex === "M" ? "👨" : "👤"}</div>`;
+    const birthVal = [(p.birth || "").trim(), (p.birthPlace || "").trim()].filter(Boolean).join(" · ") || "—";
+    const deathVal = (p.death || p.deathPlace || p.deceased)
+      ? ([(p.death || "").trim(), (p.deathPlace || "").trim()].filter(Boolean).join(" · ") || "Deceduto/a")
+      : "In vita";
+    const fact = (label, val) => `<div class="detail-fact"><dt>${label}</dt><dd>${val}</dd></div>`;
+    let html = `<div class="detail-hero">${avatar}
+        <div class="detail-hero-info">
+          <div class="detail-name">${escapeHtml(fullName(p))}</div>
+          <div class="detail-sub">${escapeHtml(sexLabel)}${age != null ? " · " + age + " anni" : ""}</div>
+          <span class="source-badge ${meta.cls}">${escapeHtml(meta.label)}</span>
+        </div></div>
+      <dl class="detail-facts">
+        ${fact("Nascita", escapeHtml(birthVal))}
+        ${fact("Morte", escapeHtml(deathVal))}
+        ${fact("Età", age != null ? age + " anni" : "—")}
+        ${fact("Sesso", escapeHtml(sexLabel))}
+      </dl>`;
+    if (p.sourceUrl) html += `<p class="detail-source">Fonte: <a href="${escapeHtml(p.sourceUrl)}" target="_blank" rel="noopener">${escapeHtml(p.sourceUrl)}</a></p>`;
+    if (p.notes) html += `<div class="detail-notes"><h4>Note</h4><p>${escapeHtml(p.notes).replace(/\n/g, "<br>")}</p></div>`;
+    const sect = (title, rows) => rows ? `<div class="focus-sect"><h4>${title}</h4>${rows}</div>` : "";
+    html += sect("Genitori", parents.map((x) => miniPersonHtml(x)).join(""));
+    html += sect("Fratelli e sorelle", siblings.map((x) => miniPersonHtml(x)).join(""));
+    for (const u of unions) {
+      if (u.spouse) {
+        const marr = formatMarriage(u.f);
+        html += sect("Coniuge" + (marr ? ` <span class="rel-kind">${escapeHtml(marr)}</span>` : ""), miniPersonHtml(u.spouse));
+      }
+      const childTitle = "Figli" + (u.spouse && unions.length > 1 ? ` (con ${escapeHtml(fullName(u.spouse))})` : "");
+      html += sect(childTitle, u.children.map((x) => miniPersonHtml(x)).join(""));
+    }
+    if (!parents.length && !siblings.length && !unions.length) html += `<p class="focus-none">Nessuna relazione registrata.</p>`;
+    html += `<div class="detail-actions">
+        <button class="btn" id="detailCenter">Centra nell'albero</button>
+        <button class="btn btn-primary" id="detailEdit">✎ Modifica</button>
+      </div>`;
+    const body = document.getElementById("detailBody");
+    body.innerHTML = html;
+    body.querySelectorAll(".mini-person").forEach((row) => row.addEventListener("click", () => openDetail(row.dataset.id)));
+    const ce = body.querySelector("#detailCenter"); if (ce) ce.addEventListener("click", () => { closeDetail(); centerOnPerson(p.id, true); });
+    const ed = body.querySelector("#detailEdit"); if (ed) ed.addEventListener("click", () => { closeDetail(); openEditor(p.id); });
   }
 
   // ============================================================ STATISTICHE & COMPLEANNI
@@ -2501,6 +2582,10 @@
       window.addEventListener("mouseup", () => { mmDrag = false; });
     }
     $("#modalClose").addEventListener("click", closeModal);
+    // Scheda persona: chiusura con X, clic fuori (overlay) o tasto Esc.
+    $("#detailClose").addEventListener("click", closeDetail);
+    $("#detailOverlay").addEventListener("click", closeDetail);
+    document.addEventListener("keydown", (e) => { const d = document.getElementById("detail"); if (e.key === "Escape" && d && !d.hidden) closeDetail(); });
     $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
     bindSearch();
 
