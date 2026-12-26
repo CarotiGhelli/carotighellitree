@@ -1234,6 +1234,11 @@
     const segs = [];
     const labels = []; // etichette sullo sfondo (es. anno di matrimonio tra i coniugi)
     const buses = []; // un "binario" orizzontale per famiglia (genitori -> figli)
+    // Il "binario" orizzontale dei figli sta sopra la loro riga: se resta troppo
+    // vicino alle carte (es. 12px) il trattino verticale che entra nella carta si vede
+    // appena e il collegamento genitori -> figlio sembra mancare. Lo alziamo (max 40px)
+    // lasciando però spazio a tutte le corsie, così binari vicini restano a quote diverse.
+    const BUS_LIFT = 40;
     for (const fam of families) {
       const parents = [fam.husb, fam.wife].filter((x) => x && pos[x]);
       const kids = fam.children.filter((c) => pos[c]);
@@ -1286,7 +1291,8 @@
       for (const b of gs) {
         const gap = b.childTop - b.bottomY;
         const step = Math.min(12, Math.max(7, (gap - 18) / Math.max(1, lanes - 1)));
-        b.busY = Math.max(b.bottomY + 8, b.childTop - 12 - b.lane * step);
+        const lift = Math.min(BUS_LIFT, Math.max(12, gap - 8 - (lanes - 1) * step));
+        b.busY = Math.max(b.bottomY + 8, b.childTop - lift - b.lane * step);
       }
     }
     for (const b of buses) {
