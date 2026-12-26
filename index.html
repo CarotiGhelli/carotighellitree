@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Albero Genealogico — Caroti Ghelli</title>
-  <link rel="stylesheet" href="styles.css?v=49" />
+  <link rel="stylesheet" href="styles.css?v=50" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -58,6 +58,7 @@
         <button id="btnDupes" class="btn btn-icon" title="Possibili doppioni (stesso nome e date simili)">🟰<span class="more-label">Possibili doppioni</span></button>
         <button id="btnMerge" class="btn btn-icon" title="Unisci due schede duplicate">🔗<span class="more-label">Unisci schede</span></button>
         <button id="btnChecks" class="btn btn-icon" title="Controlli di coerenza dei dati">⚠️<span class="more-label">Controlli</span></button>
+        <button id="btnThemeMenu" class="btn btn-icon" title="Cambia tema chiaro/scuro">🌗<span class="more-label">Tema chiaro/scuro</span></button>
         <button id="btnUndo" class="btn btn-icon" title="Annulla l'ultima modifica">↩️<span class="more-label">Annulla</span></button>
         <button id="btnHistory" class="btn btn-icon" title="Cronologia delle modifiche">🕐<span class="more-label">Cronologia</span></button>
         <button id="btnPng" class="btn btn-icon" title="Scarica un'immagine PNG dell'albero">📷<span class="more-label">Esporta PNG</span></button>
@@ -109,15 +110,17 @@
       <p>Premi <strong>+ Persona</strong> per iniziare, oppure <strong>Importa GEDCOM</strong>.</p>
     </div>
     <div class="hint-pan">Trascina per spostare · rotellina/pizzico per zoom · clic = scheda persona · doppio clic = centra · doppio clic sullo sfondo = adatta</div>
+    <div id="viewCaption" class="view-caption" hidden></div>
     <div id="zoomCtl" class="zoom-ctl">
+      <span id="zoomPct" class="zoom-pct" title="Livello di zoom">100%</span>
       <button id="zoomIn" class="zc-btn" title="Ingrandisci">＋</button>
       <button id="zoomOut" class="zc-btn" title="Riduci">－</button>
       <button id="zoomFit" class="zc-btn" title="Adatta allo schermo">⤢</button>
       <button id="zoomFocus" class="zc-btn" title="Torna alla persona principale">◎</button>
     </div>
     <div id="minimap" class="minimap">
-      <button id="minimapToggle" class="mm-toggle" title="Mostra/nascondi minimappa">🗺</button>
-      <div class="mm-canvas-wrap"><canvas id="minimapCanvas" width="150" height="100"></canvas></div>
+      <button id="minimapToggle" class="mm-toggle" title="Mostra/nascondi minimappa" aria-expanded="true"><span class="mm-label">Mappa</span><span class="mm-chev">▾</span></button>
+      <div class="mm-canvas-wrap"><canvas id="minimapCanvas" width="272" height="184"></canvas></div>
     </div>
     <div id="renderError" class="render-error" hidden>
       <div class="render-error-box">
@@ -131,12 +134,16 @@
     </div>
     <div id="legend" class="legend collapsed">
       <div class="legend-body">
+        <div class="legend-head"><strong>Legenda</strong><button id="legendClose" class="legend-close" title="Chiudi legenda">✕</button></div>
         <div><span class="lg-card male"></span> Uomo</div>
         <div><span class="lg-card female"></span> Donna</div>
-        <div><span class="lg-dot"></span> In vita</div>
-        <div><span class="lg-unknown">?</span> Date non note</div>
-        <div><span class="lg-badge">3</span> N. discendenti</div>
+        <div><span class="lg-dot"></span> In vita (nato/a da meno di 105 anni)</div>
+        <div><span class="lg-card dead"></span> Defunto/a (carta più spenta)</div>
+        <div><span class="lg-unknown">?</span> Data di morte non nota</div>
+        <div><span class="lg-badge">3</span> N. discendenti del ramo</div>
         <div><span class="lg-badge plus">+2</span> Parenti nascosti (clicca)</div>
+        <div><span class="lg-focus"></span> Persona selezionata / focus</div>
+        <div class="legend-note">I conteggi dei rami si sovrappongono; in “Tutto” l'ordine è per numero di discendenti.</div>
       </div>
       <button id="legendToggle" class="legend-toggle" title="Legenda">Legenda ▾</button>
     </div>
@@ -191,6 +198,7 @@
         <label class="field">
           <span>Data di nascita</span>
           <input type="text" id="fBirth" placeholder="es. 12 MAR 1950" />
+          <small class="field-hint date-format-hint">Unico formato: 12 MAR 1950 · solo anno 1950 · circa = ABT 1950</small>
           <small id="fBirthHint" class="field-hint" hidden>Formato data non riconosciuto: età e compleanni potrebbero non calcolarsi.</small>
         </label>
         <label class="field">
@@ -201,7 +209,7 @@
       <div class="field-row">
         <label class="field">
           <span>Data di morte</span>
-          <input type="text" id="fDeath" placeholder="(vuoto se in vita)" />
+          <input type="text" id="fDeath" placeholder="vuoto se in vita" />
           <small id="fDeathHint" class="field-hint" hidden>Formato data non riconosciuto: età potrebbe non calcolarsi.</small>
         </label>
         <label class="field">
@@ -219,8 +227,8 @@
           <label class="field" style="flex:1;margin-bottom:0">
             <span>Fonte del dato</span>
             <select id="fSourceType">
-              <option value="ignota">Fonte ignota / non specificata</option>
-              <option value="atto">Atto originale (letto)</option>
+              <option value="ignota">Fonte ignota</option>
+              <option value="atto">Atto originale</option>
               <option value="racconto">Racconto familiare</option>
               <option value="albero">Albero altrui (da verificare)</option>
             </select>
@@ -244,7 +252,10 @@
     </div>
     <div class="editor-foot">
       <button id="btnDelete" class="btn btn-danger">Elimina persona</button>
-      <button id="btnSave" class="btn btn-primary">Salva</button>
+      <div class="editor-foot-right">
+        <button id="btnCancel" class="btn">Annulla</button>
+        <button id="btnSave" class="btn btn-primary">Salva</button>
+      </div>
     </div>
   </aside>
 
@@ -256,6 +267,11 @@
       <button id="detailClose" class="btn btn-icon" title="Chiudi">✕</button>
     </div>
     <div id="detailBody" class="detail-body"></div>
+    <div class="detail-foot">
+      <button id="detailCenter" class="btn">Centra nell'albero</button>
+      <button id="detailExplore" class="btn">Esplora la sua famiglia</button>
+      <button id="detailEdit" class="btn btn-primary">✎ Modifica</button>
+    </div>
   </aside>
 
   <!-- Firebase SDKs (app + firestore + auth: login Google per chi modifica + storage: foto) -->
@@ -266,7 +282,7 @@
 
   <script src="firebase-config.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="gedcom.js?v=49"></script>
-  <script src="app.js?v=49"></script>
+  <script src="gedcom.js?v=50"></script>
+  <script src="app.js?v=50"></script>
 </body>
 </html>

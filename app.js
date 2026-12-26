@@ -61,7 +61,7 @@
   function personInitials(p) {
     const f = String(p.first || "").trim(), l = String(p.last || "").trim();
     const s = (f ? f[0] : "") + (l ? l[0] : "");
-    return (s || "?").toUpperCase();
+    return (s || "–").toUpperCase();
   }
   // Tema chiaro/scuro (ricordato in localStorage; altrimenti segue il sistema).
   const THEME_KEY = "albero-theme";
@@ -204,16 +204,69 @@
     if (m) { const mo = MONTHS[m[2].slice(0, 3).toUpperCase()]; const d = +m[1]; if (mo && d >= 1 && d <= 31) return { d, m: mo }; }
     return null;
   }
-  function ageOf(p) {
-    const by = yearOf(p.birth); if (by == null) return null;
-    const end = (p.death || p.deceased) ? yearOf(p.death) : new Date().getFullYear();
-    if (end == null) return null;
-    const a = end - by;
-    return (a >= 0 && a < 130) ? a : null;
+  // Data GEDCOM -> {y, d, m, approx}. L'anno da solo (o "ABT") è approssimativo.
+  function parseGedDate(s) {
+    const t = String(s || "").trim();
+    if (!t) return null;
+    const y = yearOf(t);
+    if (y == null) return null;
+    const dm = dayMonthOf(t);
+    const approx = /(^|\s)(ABT|CIRCA|CA\.?|~)(\s|$)/i.test(t) || !dm;
+    return { y, d: dm ? dm.d : null, m: dm ? dm.m : null, approx };
   }
-  // ---- Date guidate: giorno / mese / anno / "circa" sincronizzati col campo di testo ----
-  // Il campo di testo resta la fonte di verità (compatibile con i dati esistenti e con
-  // GEDCOM); i riquadri lo compilano nel formato standard "12 MAR 1950" / "ABT 1950".
+  function todayParts() { const n = new Date(); return { y: n.getFullYear(), m: n.getMonth() + 1, d: n.getDate() }; }
+  // Età esatta alla data di oggi (o alla data di morte, per i defunti): niente più
+  // differenze di solo anno che sbagliavano di un anno prima del compleanno.
+  function ageInfo(p) {
+    const b = parseGedDate(p.birth); if (!b) return null;
+    const dead = !!(p.death || p.deathPlace || p.deceased);
+    const end = dead ? parseGedDate(p.death) : todayParts();
+    if (!end) return null;
+    let age = end.y - b.y;
+    if (b.m && b.d && end.m && end.d && (end.m < b.m || (end.m === b.m && end.d < b.d))) age--;
+    if (age < 0 || age >= 130) return null;
+    return { age, approx: !!(b.approx || (dead && end.approx)) };
+  }
+  function ageOf(p) { const a = ageInfo(p); return a ? a.age : null; }
+  function ageText(p, withYears, compact) {
+    const a = ageInfo(p); if (!a) return "";
+    return `${a.approx && compact ? "~" : ""}${a.age}${withYears ? " anni" : ""}${a.approx && !compact ? " (circa)" : ""}`;
+  }
+  // Regola UNICA usata da carte, ricerca, statistiche e legenda:
+  //   living       = nato da meno di 105 anni, non segnalato deceduto -> puntino verde
+  //   unknown      = nessuna data -> "?"; non è "in vita"
+  //   assumedDead  = nato da oltre 105 anni senza data di morte -> deceduto, "?"
+  //   deceased     = decesso registrato (con data) -> nessun marcatore
+  //   deceasedUnknown = decesso segnalato ma senza data -> "?"
+  function lifeStatus(p) {
+    const dead = !!(p.death || p.deathPlace || p.deceased);
+    const b = parseGedDate(p.birth);
+    const a = ageInfo(p);
+    if (dead) return { key: "deceased", deathUnknown: !p.death, age: a };
+    if (!b) return { key: "unknown", deathUnknown: true, age: null };
+    if (todayParts().y - b.y >= 105) return { key: "assumedDead", deathUnknown: true, age: a };
+    return { key: "living", deathUnknown: false, age: a };
+  }
+  function isLiving(p) { return lifeStatus(p).key === "living"; }
+  function statusClass(p) { const k = lifeStatus(p).key; return k === "living" || k === "unknown" ? "" : "deceased"; }
+  function statusMarkup(p) {
+    const st = lifeStatus(p);
+    if (st.key === "living") return `<span class="living-dot" title="In vita"></span>`;
+    if (st.deathUnknown) return `<span class="unknown-dot" title="Data di morte non nota">?</span>`;
+    return "";
+  }
+  function placeMarkup(p) {
+    const full = (p.birthPlace || p.deathPlace || "").trim();
+    if (!full) return "";
+    const short = shortPlace(full);
+    // Se il nome del luogo è troppo lungo per la carta, lo omettiamo del tutto
+    // (il luogo completo resta nella scheda) invece di troncarlo a metà parola.
+    if (!short || short.length > 18) return "";
+    return `<div class="place" title="${escapeHtml(full)}">📍 ${escapeHtml(short)}</div>`;
+  }
+  // ---- Data unica: il campo di testo resta la fonte di verità (compatibile con i dati
+  // esistenti e con GEDCOM). L'unica opzione aggiuntiva è "circa", che scrive/toglie
+  // il prefisso standard "ABT " senza mostrare una seconda data in parallelo.
   const GED_MONTHS = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
   const IT_MONTHS = ["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"];
   function parseGuidedDate(text) {
@@ -236,26 +289,25 @@
   }
   function setupDateHelper(inputId) {
     const input = $("#" + inputId);
-    const box = document.createElement("div"); box.className = "date-helper";
-    box.innerHTML = `<input type="number" class="dh-d" min="1" max="31" placeholder="gg" />
-      <select class="dh-m"><option value="">mese</option>${GED_MONTHS.map((g, i) => `<option value="${g}">${IT_MONTHS[i]}</option>`).join("")}</select>
-      <input type="number" class="dh-y" min="1000" max="2100" placeholder="anno" />
-      <label class="dh-c-lbl"><input type="checkbox" class="dh-c" /> circa</label>`;
+    const box = document.createElement("span"); box.className = "date-approx";
+    box.innerHTML = `<input type="checkbox" class="dh-c" /> Data approssimativa (circa)`;
     input.parentElement.appendChild(box);
-    const q = (c) => box.querySelector(c);
-    const fromHelper = () => {
-      input.value = composeGuidedDate({ d: q(".dh-d").value, m: q(".dh-m").value, y: q(".dh-y").value, c: q(".dh-c").checked });
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-    box.addEventListener("input", fromHelper); box.addEventListener("change", fromHelper);
-    const toHelper = () => {
+    const cb = box.querySelector("input");
+    box.addEventListener("click", (e) => { if (e.target !== cb && !cb.disabled) { cb.checked = !cb.checked; cb.dispatchEvent(new Event("change")); } });
+    const syncFromText = () => {
       const v = parseGuidedDate(input.value);
-      box.classList.toggle("dh-off", !v); // testo libero non riconosciuto: riquadri spenti
-      const x = v || { d: "", m: "", y: "", c: false };
-      q(".dh-d").value = x.d; q(".dh-m").value = x.m; q(".dh-y").value = x.y; q(".dh-c").checked = x.c;
+      cb.checked = !!(v && v.c);
+      cb.disabled = !v; // testo libero non riconosciuto: niente trasformazioni automatiche
     };
-    input.addEventListener("input", (e) => { if (e.isTrusted !== false) toHelper(); });
-    return toHelper;
+    cb.addEventListener("change", () => {
+      let t = input.value.trim();
+      if (!t) { cb.checked = false; return; }
+      t = t.replace(/^(ABT|CIRCA|CA\.?|~)\s*/i, "");
+      input.value = cb.checked ? "ABT " + t : t;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    input.addEventListener("input", (e) => { if (e.isTrusted !== false) syncFromText(); });
+    return syncFromText;
   }
   let dateHelpersSync = [];
 
@@ -538,7 +590,7 @@
             // disegnato la copia locale, la posizione è la stessa e non serve spostare.
             if (!paintedFromCache) {
               const pid = viewState.focusId;
-              if (viewState.mode === "all") setTimeout(() => fitToScreen(true), 30);
+              if (viewState.mode === "all") setTimeout(() => startAllView(true), 30);
               else if (pid) setTimeout(() => centerOnPerson(pid, true), 30);
             }
           }
@@ -621,6 +673,21 @@
       for (const c of f.children) { if (!byId[c]) continue; if (h) { parent[c].push(h); child[h].push(c); } if (w) { parent[c].push(w); child[w].push(c); } }
     }
     return { byId, parent, child, spouse };
+  }
+
+  // Numero di discendenti unici (tutti i livelli). Usato per il badge dei capostipiti
+  // e per spiegare la differenza con le persone della famiglia stretta.
+  function countDescendants(id) {
+    const g = buildGraph();
+    const seen = new Set([id]);
+    const st = [...(g.child[id] || [])];
+    while (st.length) {
+      const x = st.pop();
+      if (seen.has(x)) continue;
+      seen.add(x);
+      for (const y of g.child[x] || []) st.push(y);
+    }
+    return seen.size - 1;
   }
 
   // Coppia "in conflitto" di cui la persona fa parte (entrambi i coniugi hanno ascendenza).
@@ -775,14 +842,18 @@
     setTimeout(() => centerOnPerson(id, true), 30);
     updateViewChrome();
   }
-  function setViewMode(mode) {
+  function setViewMode(mode, fit) {
     viewState.mode = mode;
     if (mode !== "all" && !viewState.focusId) viewState.focusId = pickDefaultFocus();
     viewState.expUp = {}; viewState.expDown = {}; viewState.colUp = {}; viewState.colDown = {};
     saveViewState();
     render(true);
-    if (mode === "all") setTimeout(() => fitToScreen(true), 30);
-    else if (viewState.focusId) setTimeout(() => centerOnPerson(viewState.focusId, true), 30);
+    if (mode === "all") setTimeout(() => startAllView(true), 30);
+    else if (viewState.focusId) {
+      // Nelle viste a focus inquadra tutto il ramo (centrato); solo il clic su una
+      // persona usa centerOnPerson per portarla al centro.
+      setTimeout(() => { if (fit !== false) fitToScreen(true, 0.55); else centerOnPerson(viewState.focusId, true); }, 30);
+    }
     updateViewChrome();
   }
   function isAncestorOfFocus(id, g) {
@@ -1320,24 +1391,22 @@
     el.dataset.id = p.id;
     if (p.id === detailId) el.classList.add("is-selected");
     const dates = formatDates(p);
-    const hasDeath = !!(p.death || p.deceased);
-    const hasBirth = !!(String(p.birth || "").trim());
-    const living = !hasDeath && hasBirth;
+    const st = lifeStatus(p);
+    el.dataset.status = st.key;
     const avatar = p.photo
       ? `<div class="avatar" style="background-image:url('${p.photo}')"></div>`
       : `<div class="avatar initials">${escapeHtml(personInitials(p))}</div>`;
-    const place = (p.birthPlace || p.deathPlace || "").trim();
     count = count || 0;
     const nm = fullName(p), fs = nameFontSize(nm);
-    if (hasDeath) el.classList.add("deceased");
+    if (statusClass(p)) el.classList.add("deceased");
     el.innerHTML = `${avatar}
       <div class="info">
         <div class="name" style="font-size:${fs}px">${escapeHtml(nm)}</div>
         ${dates ? `<div class="dates">${escapeHtml(dates)}</div>` : ""}
-        ${place ? `<div class="place">📍 ${escapeHtml(place)}</div>` : ""}
+        ${placeMarkup(p)}
       </div>
-      ${living ? `<span class="living-dot" title="In vita"></span>` : (!hasDeath && !hasBirth ? `<span class="unknown-dot" title="Date non note">?</span>` : "")}
-      <span class="edit-pencil" title="Modifica">✎</span>
+      ${statusMarkup(p)}
+      <span class="edit-pencil" data-tip="Modifica" title="Modifica" role="button" tabindex="0" aria-label="Modifica persona">✎</span>
       ${count > 0 ? `<span class="root-count" title="${count} discendenti registrati">${count}</span>` : ""}`;
     el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); openEditor(p.id); });
     el.addEventListener("click", (e) => {
@@ -1357,23 +1426,21 @@
     el.style.left = pos.x + "px"; el.style.top = pos.y + "px";
     el.dataset.id = p.id;
     const dates = formatDates(p);
-    const hasDeath = !!(p.death || p.deceased);
-    const hasBirth = !!(String(p.birth || "").trim());
-    const living = !hasDeath && hasBirth;
+    const st = lifeStatus(p);
+    el.dataset.status = st.key;
     const avatar = p.photo
       ? `<div class="avatar" style="background-image:url('${p.photo}')"></div>`
       : `<div class="avatar initials">${escapeHtml(personInitials(p))}</div>`;
-    const place = (p.birthPlace || p.deathPlace || "").trim();
     const nm = fullName(p), fs = nameFontSize(nm);
-    if (hasDeath) el.classList.add("deceased");
+    if (statusClass(p)) el.classList.add("deceased");
     el.innerHTML = `${avatar}
       <div class="info">
         <div class="name" style="font-size:${fs}px">${escapeHtml(nm)}</div>
         ${dates ? `<div class="dates">${escapeHtml(dates)}</div>` : ""}
-        ${place ? `<div class="place">📍 ${escapeHtml(place)}</div>` : ""}
+        ${placeMarkup(p)}
       </div>
-      ${living ? `<span class="living-dot" title="In vita"></span>` : (!hasDeath && !hasBirth ? `<span class="unknown-dot" title="Date non note">?</span>` : "")}
-      <span class="edit-pencil" title="Modifica">✎</span>`;
+      ${statusMarkup(p)}
+      <span class="edit-pencil" data-tip="Modifica" title="Modifica" role="button" tabindex="0" aria-label="Modifica persona">✎</span>`;
 
     el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); openEditor(p.id); });
 
@@ -1483,18 +1550,29 @@
 
   function formatDates(p) {
     const b = p.birth || "", d = p.death || "";
-    const a = ageOf(p);
-    if (!b && !d) return p.birthPlace || "";
-    if (b && d) return `${shortYear(b)} – ${shortYear(d)}${a != null ? ` · ${a}` : ""}`;
-    if (b) return `n. ${shortYear(b)}${a != null && !p.deceased && !p.death ? ` · ${a} anni` : ""}`;
-    if (d) return `† ${shortYear(d)}`;
-    return "";
+    if (!b && !d) return "";
+    if (b && d) return `${shortYear(b)}–${shortYear(d)}${ageInfo(p) ? ` · ${ageText(p, true, true)}` : ""}`;
+    if (b) {
+      const st = lifeStatus(p);
+      return st.key === "living" && st.age
+        ? `n. ${shortYear(b)} · ${ageText(p, true, true)}`
+        : `n. ${shortYear(b)}`;
+    }
+    return `† ${shortYear(d)}`;
   }
   function shortYear(s) { const m = String(s).match(/\d{3,4}/); return m ? m[0] : s; }
+  // Sulle carte il luogo si accorcia alla città (il titolo mostra il luogo completo),
+  // così non viene mai troncato a metà parola dal bordo.
+  function shortPlace(s) { return String(s || "").trim().split(",")[0].trim(); }
 
   // ============================================================ PAN & ZOOM
+  function updateZoomLabel() {
+    const el = document.getElementById("zoomPct");
+    if (el) el.textContent = Math.round(view.scale * 100) + "%";
+  }
   function applyTransform() {
     worldEl.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+    updateZoomLabel();
   }
 
   function setupPanZoom() {
@@ -1576,7 +1654,16 @@
     applyTransform(); saveView();
   }
 
-  function fitToScreen(animate) {
+  // Vista "Tutto" iniziale: zoom leggibile con scorrimento (non l'intera griglia
+  // rimpicciolita). Il pulsante ⤢ resta per vedere tutto insieme.
+  function startAllView(animate) {
+    view.scale = 0.8;
+    view.x = 24; view.y = 72;
+    if (animate) animateWorld();
+    applyTransform(); saveView(); drawMinimap(); updateZoomLabel();
+  }
+
+  function fitToScreen(animate, minScale) {
     if (!lastLayout) return;
     const pos = lastLayout.pos || {};
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -1594,17 +1681,19 @@
     const mmVisible = !!(mm && !mm.classList.contains("collapsed") && getComputedStyle(mm).display !== "none");
     const lg = document.getElementById("legend");
     const lgVisible = !!(lg && !lg.classList.contains("collapsed"));
-    const extraR = mmVisible ? 170 : 0;
-    const extraB = Math.max(lgVisible ? 86 : 0, mmVisible ? 120 : 0);
+    const mmW = mmVisible ? (mm.offsetWidth + 24) : 0;
+    const lgH = lgVisible ? (lg.offsetHeight + 24) : 0;
+    const panelW = document.body.classList.contains("panel-open") ? Math.min(420, vw * 0.92) + 16 : 0;
+    const extraR = Math.max(mmW, panelW);
+    const extraB = Math.max(lgH, mmVisible ? 100 : 0);
     const availW = Math.max(120, vw - leftInset - rightInset - extraR);
     const availH = Math.max(120, vh - topInset - bottomInset - extraB);
     const fitScale = Math.min(availW / w, availH / h, 1.6);
-    view.scale = Math.max(0.05, fitScale);
+    view.scale = Math.max(minScale || 0.05, fitScale);
     view.x = leftInset + (availW - w * view.scale) / 2 - minX * view.scale;
     view.y = topInset + (availH - h * view.scale) / 2 - minY * view.scale;
     if (animate) animateWorld();
-    applyTransform(); saveView(); drawMinimap();
-    if (typeof updateZoomLabel === "function") updateZoomLabel();
+    applyTransform(); saveView(); drawMinimap(); updateZoomLabel();
   }
 
   // ============================================================ MINIMAPPA
@@ -1613,19 +1702,50 @@
     if (!cv || !lastLayout || !lastLayout.width) return;
     const W = cv.width, H = cv.height, ctx = cv.getContext("2d");
     ctx.clearRect(0, 0, W, H);
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    const dpr = W / 136; // il canvas è disegnato a 2x per restare nitido su schermi retina
+    const totalCards = Object.keys(lastLayout.pos || {}).length;
+    // Con una sola carta una mappa grande sarebbe solo un rettangolo vuoto: mostra
+    // un'etichetta chiara al suo posto.
+    if (totalCards <= 1) {
+      ctx.fillStyle = dark ? "#c2ccd6" : "#5d6b78";
+      ctx.font = `600 ${13 * dpr}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(totalCards === 1 ? "1 persona" : "nessuna persona", W / 2, H / 2);
+      cv._map = null;
+      return;
+    }
     const lw = lastLayout.width || 1, lh = lastLayout.height || 1;
-    const s = Math.min((W - 6) / lw, (H - 6) / lh);
+    const s = Math.min((W - 8) / lw, (H - 8) / lh);
     const ox = (W - lw * s) / 2, oy = (H - lh * s) / 2;
-    ctx.fillStyle = "#c3ccd4";
-    for (const id in lastLayout.pos) { const p = lastLayout.pos[id]; ctx.fillRect(ox + p.x * s, oy + p.y * s, Math.max(1.5, CARD_W * s), Math.max(1.5, CARD_H * s)); }
+    // Carte del mini-albero: colore distinto dallo sfondo in entrambi i temi.
+    ctx.fillStyle = dark ? "#536476" : "#b9c6d2";
+    ctx.strokeStyle = dark ? "#6f8296" : "#93a4b4";
+    ctx.lineWidth = dpr;
+    const rects = [];
+    for (const id in lastLayout.pos) {
+      const p = lastLayout.pos[id];
+      const x = ox + p.x * s, y = oy + p.y * s, w = Math.max(3, CARD_W * s), h = Math.max(2, CARD_H * s);
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+      rects.push({ x, y, w, h });
+    }
+    // Rettangolo della vista: bordo arancione ben visibile; se copre quasi tutta la
+    // minimappa (es. una sola carta) niente riempimento, così non sembra un rettangolo vuoto.
     const vw = viewportEl.clientWidth, vh = viewportEl.clientHeight;
     const rx = -view.x / view.scale, ry = -view.y / view.scale;
-    const rw = (vw / view.scale) * s, rh = (vh / view.scale) * s;
-    const rx0 = ox + rx * s, ry0 = oy + ry * s;
-    ctx.fillStyle = "rgba(255,152,0,.18)";
-    ctx.strokeStyle = "#ff9800"; ctx.lineWidth = 2;
-    ctx.fillRect(rx0, ry0, rw, rh);
-    ctx.strokeRect(rx0, ry0, rw, rh);
+    const x0 = ox + rx * s, y0 = oy + ry * s, x1 = x0 + (vw / view.scale) * s, y1 = y0 + (vh / view.scale) * s;
+    const cx0 = Math.max(1, Math.min(W - 1, x0)), cy0 = Math.max(1, Math.min(H - 1, y0));
+    const cx1 = Math.max(cx0 + 2, Math.min(W - 1, x1)), cy1 = Math.max(cy0 + 2, Math.min(H - 1, y1));
+    const coverage = ((cx1 - cx0) * (cy1 - cy0)) / (W * H);
+    ctx.strokeStyle = dark ? "#ffb74d" : "#f57c00";
+    ctx.lineWidth = 2.5 * dpr;
+    if (coverage < 0.8) {
+      ctx.fillStyle = dark ? "rgba(255,183,77,.16)" : "rgba(255,122,0,.14)";
+      ctx.fillRect(cx0, cy0, cx1 - cx0, cy1 - cy0);
+    }
+    ctx.strokeRect(cx0, cy0, cx1 - cx0, cy1 - cy0);
     cv._map = { s, ox, oy };
   }
   function minimapPan(ev) {
@@ -1633,7 +1753,9 @@
     if (!cv || !cv._map) return;
     const r = cv.getBoundingClientRect();
     const { s, ox, oy } = cv._map;
-    const wx = ((ev.clientX - r.left) - ox) / s, wy = ((ev.clientY - r.top) - oy) / s;
+    const kx = cv.width / Math.max(1, r.width), ky = cv.height / Math.max(1, r.height);
+    const px = (ev.clientX - r.left) * kx, py = (ev.clientY - r.top) * ky;
+    const wx = (px - ox) / s, wy = (py - oy) / s;
     view.x = viewportEl.clientWidth / 2 - wx * view.scale;
     view.y = viewportEl.clientHeight / 2 - wy * view.scale;
     animateWorld(); applyTransform(); saveView(); drawMinimap();
@@ -1656,6 +1778,23 @@
     }
     const hint = document.querySelector(".hint-pan");
     if (hint) hint.textContent = "Trascina per spostare · rotellina/pizzico per zoom · clic = scheda persona · doppio clic = centra · doppio clic sullo sfondo = adatta";
+    // Didascalia della vista: spiega criterio d'ordine e sovrapposizione dei conteggi.
+    const cap = document.getElementById("viewCaption");
+    if (cap) {
+      if (viewState.mode === "all") {
+        const n = (lastLayout && lastLayout.rootsCount) || 0;
+        cap.hidden = false;
+        cap.innerHTML = `Tutto l'albero · <strong>${n} capostipiti</strong>, ordinati per numero di discendenti · i conteggi dei rami si sovrappongono`;
+      } else {
+        const p = viewState.focusId && findPerson(viewState.focusId);
+        cap.hidden = !p;
+        if (p) {
+          const label = viewState.mode === "descendants" ? "Discendenti" : viewState.mode === "ancestors" ? "Ascendenti" : "Famiglia";
+          const count = (currentView.visible && currentView.visible.size) || Object.keys((lastLayout && lastLayout.pos) || {}).length;
+          cap.innerHTML = `${label} di <strong>${escapeHtml(fullName(p))}</strong> · ${count} ${count === 1 ? "persona visibile" : "persone visibili"}`;
+        }
+      }
+    }
   }
 
   // ============================================================ EDITOR
@@ -1677,9 +1816,10 @@
     $("#fDeathHint").hidden = looksLikeValidDate(p.death);
     updatePhotoPreview(); renderRelations(p);
     $("#overlay").hidden = false; $("#editor").hidden = false;
+    syncPanelOffset();
   }
 
-  function closeEditor() { $("#overlay").hidden = true; $("#editor").hidden = true; editingId = null; tempPhoto = null; }
+  function closeEditor() { $("#overlay").hidden = true; $("#editor").hidden = true; editingId = null; tempPhoto = null; syncPanelOffset(); }
 
   function updatePhotoPreview() {
     const el = $("#photoPreview");
@@ -1834,7 +1974,7 @@
     for (const p of state.persons) {
       const by = yearOf(p.birth), dy = yearOf(p.death);
       if (!p.death && !p.deceased && by != null && thisYear - by > 105) {
-        add("Età", `Nato/a nel ${by}, risulta in vita ma avrebbe ${thisYear - by} anni: probabile decesso non registrato.`, [p.id]);
+        add("Età", `Nato/a nel ${by} senza data di morte: avrebbe ${thisYear - by} anni (trattato/a come deceduto/a con data ignota).`, [p.id]);
       }
       if (by != null && dy != null && dy < by) {
         add("Date", `Morte (${dy}) prima della nascita (${by}).`, [p.id]);
@@ -2571,6 +2711,50 @@
   }
 
   // ============================================================ RICERCA
+  function escapeRegExp(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function highlightText(text, words) {
+    let h = escapeHtml(String(text || ""));
+    for (const w of words) {
+      if (!w || w.length < 2) continue;
+      try { h = h.replace(new RegExp("(" + escapeRegExp(w) + ")", "gi"), "<mark>$1</mark>"); } catch (_) {}
+    }
+    return h;
+  }
+  // Per le schede senza nome: un elemento distintivo (parenti, anni, luogo) al posto
+  // di 13 righe identiche "(senza nome)".
+  function unnamedDescriptor(p) {
+    const cf = familyAsChild(p.id);
+    if (cf) {
+      const pars = [cf.husb, cf.wife].map(findPerson).filter(Boolean);
+      if (pars.length) return "figlio/a di " + pars.map(fullName).join(" e ");
+    }
+    const sp = familiesAsSpouse(p.id).map((f) => findPerson(partnerOf(f.id, p.id))).find(Boolean);
+    if (sp) return "coniuge di " + fullName(sp);
+    const yr = yearOf(p.birth);
+    const pl = shortPlace(p.birthPlace || p.deathPlace || "");
+    if (yr || pl) return [yr ? "n. " + yr : "", pl].filter(Boolean).join(" · ");
+    return "dati non disponibili";
+  }
+  function searchRowHtml(p, words) {
+    const named = !!(String(p.first || "").trim() || String(p.last || "").trim());
+    const nm = named ? fullName(p) : "Senza nome";
+    const meta = [
+      named ? "" : unnamedDescriptor(p),
+      formatDates(p),
+      [p.birthPlace, p.deathPlace].filter(Boolean).map(shortPlace).join(" → "),
+    ].filter(Boolean).join(" · ");
+    const vis = lastLayout && lastLayout.pos[p.id];
+    const dot = p.sex === "M" ? "male" : p.sex === "F" ? "female" : "unknown";
+    return `<div class="mini-person search-person" data-id="${p.id}" title="${escapeHtml(nm + (meta ? " · " + meta : ""))}">
+      <span class="mini-dot ${dot}"></span>
+      <div class="sp-main">
+        <div class="sp-name">${highlightText(nm, words)}</div>
+        ${meta ? `<div class="sp-meta">${highlightText(meta, words)}</div>` : ""}
+      </div>
+      ${vis ? "" : `<span class="sp-flag" title="La persona non è tra le carte attualmente disegnate">fuori dalla vista attuale</span>`}
+    </div>`;
+  }
+
   function bindSearch() {
     const box = $("#searchBox"), res = $("#searchResults");
     const hide = () => { res.hidden = true; };
@@ -2583,13 +2767,11 @@
       const matches = state.persons.filter((p) => {
         const hay = norm([fullName(p), p.birthPlace, p.deathPlace, p.birth, p.death].join(" "));
         return words.every((w) => hay.includes(w));
-      }).slice(0, 12);
-      if (!matches.length) { res.innerHTML = `<div class="search-empty">Nessun risultato</div>`; res.hidden = false; return; }
-      res.innerHTML = matches.map((p) => {
-        const vis = lastLayout && lastLayout.pos[p.id];
-        const place = [p.birthPlace, p.deathPlace].filter(Boolean).join(" → ");
-        return miniPersonHtml(p, [formatDates(p), place].filter(Boolean).join(" · ") + (vis ? "" : " · nascosta"));
-      }).join("");
+      });
+      if (!matches.length) { res.innerHTML = `<div class="search-empty">Nessun risultato (0)</div>`; res.hidden = false; return; }
+      const shown = matches.slice(0, 12);
+      const countLabel = matches.length === 1 ? "1 risultato" : `${matches.length} risultati` + (matches.length > shown.length ? ` · primi ${shown.length}` : "");
+      res.innerHTML = `<div class="search-count">${countLabel}</div>` + shown.map((p) => searchRowHtml(p, words)).join("");
       res.hidden = false;
     });
     res.addEventListener("mousedown", (e) => {
@@ -2619,6 +2801,16 @@
     if (view.scale < 0.7) view.scale = 0.9;
     view.x = vw / 2 - (pp.x + CARD_W / 2) * view.scale;
     view.y = vh / 2.6 - pp.y * view.scale;
+    // Non lasciare carte sopra il bordo superiore (header/hint): sposta giù la vista
+    // quanto basta, senza cambiare lo zoom scelto.
+    if (lastLayout && lastLayout.pos) {
+      let minY = Infinity;
+      for (const id in lastLayout.pos) minY = Math.min(minY, lastLayout.pos[id].y);
+      if (isFinite(minY)) {
+        const top = view.y + minY * view.scale;
+        if (top < 46) view.y += 46 - top;
+      }
+    }
     if (animate) animateWorld();
     applyTransform(); saveView();
     if (!animate) {
@@ -2642,7 +2834,12 @@
       children: f.children.map(findPerson).filter(Boolean),
     }));
     const sect = (title, arr) => arr.length ? `<div class="focus-sect"><h4>${title}</h4>${arr.map((x) => miniPersonHtml(x)).join("")}</div>` : "";
+    // Conteggi espliciti: la famiglia stretta (coppia + figli + coniugi dei figli) non è
+    // il totale dei discendenti del ramo (che include nipoti e livelli successivi).
+    const immediate = new Set([id]);
+    for (const u of unions) { if (u.spouse) immediate.add(u.spouse.id); u.children.forEach((c) => immediate.add(c.id)); }
     let html = `<div class="focus-me">${miniPersonHtml(p)}</div>`;
+    html += `<p class="focus-count">${immediate.size} persone nella famiglia stretta · ${countDescendants(id)} discendenti totali (inclusi nipoti)</p>`;
     html += sect("Genitori", parents);
     html += sect("Fratelli e sorelle", siblings);
     for (const u of unions) {
@@ -2670,12 +2867,20 @@
   function applyDetailSelection() {
     cardsEl.querySelectorAll(".card").forEach((el) => el.classList.toggle("is-selected", el.dataset.id === detailId));
   }
+  // Sposta zoom e minimappa a sinistra quando un pannello laterale è aperto, così
+  // non finiscono sotto la scheda.
+  function syncPanelOffset() {
+    const ed = document.getElementById("editor"), de = document.getElementById("detail");
+    const open = !!((ed && !ed.hidden) || (de && !de.hidden));
+    document.body.classList.toggle("panel-open", open);
+  }
   function closeDetail() {
     detailId = null;
     const ov = document.getElementById("detailOverlay"), d = document.getElementById("detail");
     if (ov) ov.hidden = true;
     if (d) d.hidden = true;
     applyDetailSelection();
+    syncPanelOffset();
   }
   function openDetail(id) {
     const p = findPerson(id); if (!p) return;
@@ -2684,6 +2889,7 @@
     document.getElementById("detailOverlay").hidden = false;
     document.getElementById("detail").hidden = false;
     applyDetailSelection();
+    syncPanelOffset();
   }
   function renderDetail(p) {
     document.getElementById("detailTitle").textContent = fullName(p);
@@ -2696,26 +2902,28 @@
     }
     const unions = familiesAsSpouse(p.id).map((f) => ({ f, spouse: findPerson(partnerOf(f.id, p.id)), children: f.children.map(findPerson).filter(Boolean) }));
     const meta = sourceMeta(p.sourceType || "ignota");
-    const age = ageOf(p);
+    const ageTxt = ageText(p, true);
+    const st = lifeStatus(p);
     const sexLabel = p.sex === "F" ? "Femmina" : p.sex === "M" ? "Maschio" : "Non specificato";
     const avatar = p.photo
       ? `<div class="detail-avatar" style="background-image:url('${p.photo}')"></div>`
       : `<div class="detail-avatar initials" style="color:${p.sex === "F" ? "#e98aa6" : p.sex === "M" ? "#36a9d6" : "#8795a1"}">${escapeHtml(personInitials(p))}</div>`;
     const birthVal = [(p.birth || "").trim(), (p.birthPlace || "").trim()].filter(Boolean).join(" · ") || "—";
-    const deathVal = (p.death || p.deathPlace || p.deceased)
-      ? ([(p.death || "").trim(), (p.deathPlace || "").trim()].filter(Boolean).join(" · ") || "Deceduto/a")
-      : "In vita";
+    const deathVal = st.key === "deceased"
+      ? ([(p.death || "").trim(), (p.deathPlace || "").trim()].filter(Boolean).join(" · ") || "Deceduto/a (data non nota)")
+      : st.key === "assumedDead" ? "Data non nota (nato/a oltre 105 anni fa)"
+      : st.key === "unknown" ? "Non nota" : "In vita";
     const fact = (label, val) => `<div class="detail-fact"><dt>${label}</dt><dd>${val}</dd></div>`;
     let html = `<div class="detail-hero">${avatar}
         <div class="detail-hero-info">
           <div class="detail-name">${escapeHtml(fullName(p))}</div>
-          <div class="detail-sub">${escapeHtml(sexLabel)}${age != null ? " · " + age + " anni" : ""}</div>
+          <div class="detail-sub">${escapeHtml(sexLabel)}${ageTxt ? " · " + escapeHtml(ageTxt) : ""}</div>
           <span class="source-badge ${meta.cls}">${escapeHtml(meta.label)}</span>
         </div></div>
       <dl class="detail-facts">
         ${fact("Nascita", escapeHtml(birthVal))}
         ${fact("Morte", escapeHtml(deathVal))}
-        ${fact("Età", age != null ? age + " anni" : "—")}
+        ${fact("Età", ageTxt ? escapeHtml(ageTxt) : "—")}
         ${fact("Sesso", escapeHtml(sexLabel))}
       </dl>`;
     if (p.sourceUrl) html += `<p class="detail-source">Fonte: <a href="${escapeHtml(p.sourceUrl)}" target="_blank" rel="noopener">${escapeHtml(p.sourceUrl)}</a></p>`;
@@ -2732,19 +2940,9 @@
       html += sect(childTitle, u.children.map((x) => miniPersonHtml(x)).join(""));
     }
     if (!parents.length && !siblings.length && !unions.length) html += `<p class="focus-none">Nessuna relazione registrata.</p>`;
-    html += `<div class="detail-actions">
-        <button class="btn" id="detailCenter">Centra nell'albero</button>
-        <button class="btn" id="detailExplore">Esplora la sua famiglia</button>
-        <button class="btn btn-primary" id="detailEdit">✎ Modifica</button>
-      </div>`;
     const body = document.getElementById("detailBody");
     body.innerHTML = html;
     body.querySelectorAll(".mini-person").forEach((row) => row.addEventListener("click", () => openDetail(row.dataset.id)));
-    const ce = body.querySelector("#detailCenter"); if (ce) ce.addEventListener("click", () => { closeDetail(); centerOnPerson(p.id, true); });
-    // Dalla scheda di lettura si può entrare esplicitamente nella famiglia (Discendenti),
-    // senza rendere il clic sulla carta una modifica o un cambio di vista.
-    const ex = body.querySelector("#detailExplore"); if (ex) ex.addEventListener("click", () => { closeDetail(); viewState.focusId = p.id; setViewMode("descendants"); });
-    const ed = body.querySelector("#detailEdit"); if (ed) ed.addEventListener("click", () => { closeDetail(); openEditor(p.id); });
   }
 
   // ============================================================ STATISTICHE & COMPLEANNI
@@ -2779,7 +2977,7 @@
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const out = [];
     for (const p of state.persons) {
-      if (p.deceased || p.death) continue;
+      if (!isLiving(p)) continue;
       const dm = dayMonthOf(p.birth); if (!dm) continue;
       let next = new Date(today.getFullYear(), dm.m - 1, dm.d);
       if (next < today) next = new Date(today.getFullYear() + 1, dm.m - 1, dm.d);
@@ -2804,7 +3002,7 @@
     const out = [];
     for (const f of state.families) {
       const h = findPerson(f.husb), w = findPerson(f.wife);
-      if (!h || !w || h.deceased || h.death || w.deceased || w.death) continue;
+      if (!h || !w || !isLiving(h) || !isLiving(w)) continue;
       const dm = dayMonthOf(f.marriageDate); if (!dm) continue;
       let next = new Date(today.getFullYear(), dm.m - 1, dm.d);
       if (next < today) next = new Date(today.getFullYear() + 1, dm.m - 1, dm.d);
@@ -2835,12 +3033,14 @@
     const ps = state.persons;
     const male = ps.filter((p) => p.sex === "M").length;
     const female = ps.filter((p) => p.sex === "F").length;
-    const living = ps.filter((p) => !p.deceased && !p.death).length;
+    const living = ps.filter(isLiving).length;
+    const unknownDates = ps.filter((p) => lifeStatus(p).key === "unknown").length;
+    const assumedDead = ps.filter((p) => lifeStatus(p).key === "assumedDead").length;
     const surn = {};
     ps.forEach((p) => { const l = (p.last || "").trim(); if (l) surn[l] = (surn[l] || 0) + 1; });
     const top = Object.entries(surn).sort((a, b) => b[1] - a[1]).slice(0, 6);
     let oldest = null;
-    ps.forEach((p) => { if (!p.deceased && !p.death) { const a = ageOf(p); if (a != null && (!oldest || a > oldest.a)) oldest = { p, a }; } });
+    ps.forEach((p) => { if (isLiving(p)) { const a = ageOf(p); if (a != null && (!oldest || a > oldest.a)) oldest = { p, a }; } });
     const bd = upcomingBirthdays(60);
     const fmt = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long" });
     let html = `<div class="stats-grid">
@@ -2851,7 +3051,8 @@
       <div class="stat"><b>${male}</b><span>maschi</span></div>
       <div class="stat"><b>${female}</b><span>femmine</span></div>
     </div>`;
-    if (oldest) html += `<p class="stats-line">Persona in vita più anziana: <strong>${escapeHtml(fullName(oldest.p))}</strong> (${oldest.a} anni)</p>`;
+    if (oldest) html += `<p class="stats-line">Persona in vita più anziana: <strong>${escapeHtml(fullName(oldest.p))}</strong> (${escapeHtml(ageText(oldest.p, true))})</p>`;
+    html += `<p class="stats-line stats-note">In vita = nato/a da meno di 105 anni e non segnalato/a deceduto/a. ${unknownDates} persone hanno date insufficienti (non conteggiate); ${assumedDead} nate da oltre 105 anni senza data di morte sono trattate come decedute.</p>`;
     if (top.length) html += `<div class="focus-sect"><h4>Cognomi più frequenti</h4>${top.map(([l, n]) => `<div class="stats-row"><span>${escapeHtml(l)}</span><b>${n}</b></div>`).join("")}</div>`;
     html += `<div class="focus-sect"><h4>Compleanni nei prossimi 60 giorni</h4>` +
       (bd.length
@@ -3206,6 +3407,14 @@
     });
     $("#editorClose").addEventListener("click", closeEditor);
     $("#overlay").addEventListener("click", closeEditor);
+    $("#btnCancel").addEventListener("click", closeEditor);
+    // La matita è un pulsante (role=button): Invio/Spazio aprono la modifica.
+    cardsEl.addEventListener("keydown", (e) => {
+      const pen = e.target.closest && e.target.closest(".edit-pencil");
+      if (!pen) return;
+      const card = pen.closest(".card");
+      if ((e.key === "Enter" || e.key === " ") && card) { e.preventDefault(); e.stopPropagation(); openEditor(card.dataset.id); }
+    });
     $("#btnSave").addEventListener("click", () => saveCurrent(false));
     dateHelpersSync = [setupDateHelper("fBirth"), setupDateHelper("fDeath")];
     $("#fSourceType").addEventListener("change", updateSourceBadge);
@@ -3272,6 +3481,7 @@
     });
 
     // Nuove funzioni
+    $("#btnThemeMenu").addEventListener("click", toggleTheme);
     $("#btnStats").addEventListener("click", openStats);
     $("#btnPlaces").addEventListener("click", openPlacesTimeline);
     $("#btnToVerify").addEventListener("click", openToVerify);
@@ -3303,7 +3513,12 @@
     const mmEl = $("#minimap"), mmBtn = $("#minimapToggle");
     if (mmEl && mmBtn) {
       const MM_KEY = "albero-mm-collapsed";
-      const applyMM = (collapsed) => { mmEl.classList.toggle("collapsed", collapsed); if (!collapsed) drawMinimap(); };
+      const applyMM = (collapsed) => {
+        mmEl.classList.toggle("collapsed", collapsed);
+        mmBtn.setAttribute("aria-expanded", String(!collapsed));
+        const chev = mmBtn.querySelector(".mm-chev"); if (chev) chev.textContent = collapsed ? "▸" : "▾";
+        if (!collapsed) drawMinimap();
+      };
       let collapsed;
       try { const s = localStorage.getItem(MM_KEY); collapsed = s === null ? window.innerWidth <= 700 : s === "1"; } catch (_) { collapsed = window.innerWidth <= 700; }
       applyMM(collapsed);
@@ -3313,13 +3528,71 @@
         try { localStorage.setItem(MM_KEY, next ? "1" : "0"); } catch (_) {}
       });
     }
-    // Legenda richiudibile.
-    const lg = $("#legend"), lgBtn = $("#legendToggle");
+    // Legenda richiudibile, con pulsante di chiusura e trascinabile per non coprire le carte.
+    const lg = $("#legend"), lgBtn = $("#legendToggle"), lgClose = $("#legendClose");
     if (lg && lgBtn) {
-      lgBtn.addEventListener("click", () => {
-        const collapsed = lg.classList.toggle("collapsed");
+      const setLegend = (collapsed) => {
+        lg.classList.toggle("collapsed", collapsed);
         lgBtn.textContent = collapsed ? "Legenda ▾" : "Legenda ▴";
+      };
+      // La legenda chiusa è un piccolo pulsante: la si può anche trascinare via
+      // dalle carte, con un clic normale che invece apre/chiude la legenda.
+      let lgDrag = null, lgMoved = false, suppressToggle = false;
+      lgBtn.addEventListener("pointerdown", (e) => {
+        if (e.button && e.button !== 0) return;
+        const r = lg.getBoundingClientRect(), vr = viewportEl.getBoundingClientRect();
+        lgDrag = { sx: e.clientX, sy: e.clientY, ox: r.left - vr.left, oy: r.top - vr.top, vr };
+        lgMoved = false;
+        try { lgBtn.setPointerCapture(e.pointerId); } catch (_) {}
       });
+      lgBtn.addEventListener("pointermove", (e) => {
+        if (!lgDrag) return;
+        const dx = e.clientX - lgDrag.sx, dy = e.clientY - lgDrag.sy;
+        if (!lgMoved && Math.abs(dx) + Math.abs(dy) < 5) return;
+        lgMoved = true;
+        const maxL = lgDrag.vr.width - lg.offsetWidth - 4, maxT = lgDrag.vr.height - lg.offsetHeight - 4;
+        lg.style.left = Math.max(4, Math.min(maxL, lgDrag.ox + dx)) + "px";
+        lg.style.top = Math.max(4, Math.min(maxT, lgDrag.oy + dy)) + "px";
+        lg.style.bottom = "auto";
+      });
+      const endLgDrag = (e) => {
+        if (!lgDrag) return;
+        lgDrag = null;
+        if (lgMoved) suppressToggle = true;
+        try { lgBtn.releasePointerCapture(e.pointerId); } catch (_) {}
+      };
+      lgBtn.addEventListener("pointerup", endLgDrag);
+      lgBtn.addEventListener("pointercancel", endLgDrag);
+      lgBtn.addEventListener("click", () => {
+        if (suppressToggle) { suppressToggle = false; return; }
+        setLegend(!lg.classList.contains("collapsed"));
+      });
+      if (lgClose) lgClose.addEventListener("click", () => setLegend(true));
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !lg.classList.contains("collapsed")) setLegend(true); });
+      document.addEventListener("click", (e) => { if (!lg.classList.contains("collapsed") && !lg.contains(e.target)) setLegend(true); });
+      const head = lg.querySelector(".legend-head");
+      if (head) {
+        let drag = null;
+        head.addEventListener("pointerdown", (e) => {
+          if (e.target === lgClose) return;
+          const r = lg.getBoundingClientRect(), vr = viewportEl.getBoundingClientRect();
+          drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, vr };
+          lg.style.left = (r.left - vr.left) + "px";
+          lg.style.top = (r.top - vr.top) + "px";
+          lg.style.bottom = "auto";
+          lg.classList.add("dragging");
+          head.setPointerCapture(e.pointerId);
+        });
+        head.addEventListener("pointermove", (e) => {
+          if (!drag) return;
+          const maxL = drag.vr.width - lg.offsetWidth - 4, maxT = drag.vr.height - lg.offsetHeight - 4;
+          lg.style.left = Math.max(4, Math.min(maxL, e.clientX - drag.vr.left - drag.dx)) + "px";
+          lg.style.top = Math.max(4, Math.min(maxT, e.clientY - drag.vr.top - drag.dy)) + "px";
+        });
+        const endDrag = (e) => { if (!drag) return; drag = null; lg.classList.remove("dragging"); try { head.releasePointerCapture(e.pointerId); } catch (_) {} };
+        head.addEventListener("pointerup", endDrag);
+        head.addEventListener("pointercancel", endDrag);
+      }
     }
     // Controlli zoom
     const zi = $("#zoomIn"), zo = $("#zoomOut"), zf = $("#zoomFit"), zg = $("#zoomFocus");
@@ -3337,6 +3610,10 @@
     // Scheda persona: chiusura con X, clic fuori (overlay) o tasto Esc.
     $("#detailClose").addEventListener("click", closeDetail);
     $("#detailOverlay").addEventListener("click", closeDetail);
+    // Azioni della scheda: footer sempre visibile (non vengono tagliate dal contenuto).
+    $("#detailCenter").addEventListener("click", () => { const id = detailId; if (!id) return; closeDetail(); centerOnPerson(id, true); });
+    $("#detailExplore").addEventListener("click", () => { const id = detailId; if (!id) return; closeDetail(); viewState.focusId = id; setViewMode("descendants", true); });
+    $("#detailEdit").addEventListener("click", () => { const id = detailId; if (!id) return; closeDetail(); openEditor(id); });
     document.addEventListener("keydown", (e) => { const d = document.getElementById("detail"); if (e.key === "Escape" && d && !d.hidden) closeDetail(); });
     $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
     bindSearch();
@@ -3364,6 +3641,8 @@
     loadLineage();
     loadViewState();
     fixViewportTop();
+    // L'header può cambiare altezza (login, wrap su telefono): ricalcola il top del canvas.
+    if (window.ResizeObserver) { try { new ResizeObserver(() => fixViewportTop()).observe(document.querySelector(".toolbar")); } catch (_) {} }
     initAuth();
     // Disegna subito l'ultima copia locale (se c'è) e mostra l'indicatore finché
     // non arrivano i dati aggiornati dal server.
@@ -3374,7 +3653,7 @@
       ensurePersonSources();
       paintedFromCache = true;
       render();
-      if (viewState.mode === "all") fitToScreen();
+      if (viewState.mode === "all") startAllView();
       else if (viewState.focusId) centerOnPerson(viewState.focusId);
     }
     showTreeLoading(!!cached);
