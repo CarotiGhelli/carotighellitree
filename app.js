@@ -46,6 +46,17 @@
   // minuscolo e senza accenti, per confronti di ricerca tolleranti
   function norm(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
   function fullName(p) { return (`${p.first || ""} ${p.last || ""}`).trim() || "(senza nome)"; }
+  // Dimensione font del nome sulla carta: più piccolo per i nomi lunghi, così entra
+  // su 2-3 righe senza ellissi (la carta ha altezza fissa).
+  function nameFontSize(name) {
+    const L = String(name || "").length;
+    if (L <= 14) return 13;
+    if (L <= 18) return 12;
+    if (L <= 23) return 11;
+    if (L <= 29) return 10;
+    if (L <= 37) return 9;
+    return 8.5;
+  }
   function familiesAsSpouse(id) { return state.families.filter((f) => f.husb === id || f.wife === id); }
   function familyAsChild(id) { return state.families.find((f) => f.children.includes(id)); }
   function partnerOf(famId, pid) { const f = findFamily(famId); return f ? (f.husb === pid ? f.wife : f.husb) : null; }
@@ -236,7 +247,7 @@
 
   // ============================================================ PERSISTENZA
   function saveView() { try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch (_) {} }
-  function loadView() { try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); if (v) Object.assign(view, v); } catch (_) {} }
+  function loadView() { try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); if (v) Object.assign(view, v); } catch (_) {} view.scale = Math.min(2.5, Math.max(0.5, view.scale || 1)); }
 
   // Copia indipendente (non condivide riferimenti con lo stato live), usata per i
   // pacchetti da scrivere su Firestore: eventuali modifiche locali fatte mentre il
@@ -1153,9 +1164,10 @@
       ? `<div class="avatar" style="background-image:url('${p.photo}')"></div>`
       : `<div class="avatar">${p.sex === "F" ? "👩" : p.sex === "M" ? "👨" : "👤"}</div>`;
     count = count || 0;
+    const nm = fullName(p), fs = nameFontSize(nm);
     el.innerHTML = `${avatar}
       <div class="info">
-        <div class="name">${escapeHtml(fullName(p))}</div>
+        <div class="name" style="font-size:${fs}px">${escapeHtml(nm)}</div>
         ${dates ? `<div class="dates">${escapeHtml(dates)}</div>` : ""}
       </div>
       ${living ? `<span class="living-dot" title="In vita"></span>` : ""}
@@ -1184,9 +1196,10 @@
     const avatar = p.photo
       ? `<div class="avatar" style="background-image:url('${p.photo}')"></div>`
       : `<div class="avatar">${p.sex === "F" ? "👩" : p.sex === "M" ? "👨" : "👤"}</div>`;
+    const nm = fullName(p), fs = nameFontSize(nm);
     el.innerHTML = `${avatar}
       <div class="info">
-        <div class="name">${escapeHtml(fullName(p))}</div>
+        <div class="name" style="font-size:${fs}px">${escapeHtml(nm)}</div>
         ${dates ? `<div class="dates">${escapeHtml(dates)}</div>` : ""}
       </div>
       ${living ? `<span class="living-dot" title="In vita"></span>` : ""}
@@ -1349,7 +1362,7 @@
         const r = viewportEl.getBoundingClientRect();
         const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
         const my = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
-        const target = Math.min(2.5, Math.max(0.2, tPinch.s0 * tDist(e) / tPinch.d0));
+        const target = Math.min(2.5, Math.max(0.5, tPinch.s0 * tDist(e) / tPinch.d0));
         const k = target / view.scale;
         view.x = mx - (mx - view.x) * k;
         view.y = my - (my - view.y) * k;
@@ -1372,7 +1385,7 @@
   }
 
   function zoomAt(mx, my, factor) {
-    const ns = Math.min(2.5, Math.max(0.2, view.scale * factor));
+    const ns = Math.min(2.5, Math.max(0.5, view.scale * factor));
     const k = ns / view.scale;
     view.x = mx - (mx - view.x) * k; view.y = my - (my - view.y) * k; view.scale = ns;
     applyTransform(); saveView();
@@ -1387,11 +1400,11 @@
     // Non si scende mai sotto una scala leggibile: se l'albero non entra tutto in
     // orizzontale, resta scorribile con trascinamento/pizzico e la minimappa aiuta a
     // orientarsi, ma quel che si vede si legge sempre.
-    const MIN_READABLE_SCALE = 0.5;
-    const fitScale = Math.min(vw / (w + 80), vh / (h + 80), 1.4);
+    const MIN_READABLE_SCALE = 0.7;
+    const fitScale = Math.min((vw - 40) / w, (vh - 40) / h, 1.6);
     view.scale = Math.max(MIN_READABLE_SCALE, fitScale);
     view.x = (vw - w * view.scale) / 2;
-    view.y = Math.max(30, (vh - h * view.scale) / 2); // centra anche in verticale se c'è spazio
+    view.y = Math.max(10, (vh - h * view.scale) / 2); // centra anche in verticale se c'è spazio
     if (animate) animateWorld();
     applyTransform(); saveView(); drawMinimap();
   }
@@ -1409,8 +1422,12 @@
     for (const id in lastLayout.pos) { const p = lastLayout.pos[id]; ctx.fillRect(ox + p.x * s, oy + p.y * s, Math.max(1.5, CARD_W * s), Math.max(1.5, CARD_H * s)); }
     const vw = viewportEl.clientWidth, vh = viewportEl.clientHeight;
     const rx = -view.x / view.scale, ry = -view.y / view.scale;
-    ctx.strokeStyle = "#3a7afe"; ctx.lineWidth = 1.5;
-    ctx.strokeRect(ox + rx * s, oy + ry * s, (vw / view.scale) * s, (vh / view.scale) * s);
+    const rw = (vw / view.scale) * s, rh = (vh / view.scale) * s;
+    const rx0 = ox + rx * s, ry0 = oy + ry * s;
+    ctx.fillStyle = "rgba(255,152,0,.18)";
+    ctx.strokeStyle = "#ff9800"; ctx.lineWidth = 2;
+    ctx.fillRect(rx0, ry0, rw, rh);
+    ctx.strokeRect(rx0, ry0, rw, rh);
     cv._map = { s, ox, oy };
   }
   function minimapPan(ev) {
@@ -1443,7 +1460,7 @@
     if (hint) {
       hint.textContent = viewState.mode === "all"
         ? "Trascina per spostare · rotellina/pizzico per zoom · clic su un capostipite = esplora la sua famiglia"
-        : "Trascina per spostare · rotellina/pizzico per zoom · clic = centra · doppio clic = famiglia stretta · doppio clic sullo sfondo = adatta";
+        : "Trascina per spostare · rotellina/pizzico per zoom · clic = scheda persona · doppio clic = centra · doppio clic sullo sfondo = adatta";
     }
   }
 
@@ -3077,6 +3094,20 @@
       mm.addEventListener("mousedown", (e) => { mmDrag = true; minimapPan(e); });
       window.addEventListener("mousemove", (e) => { if (mmDrag) minimapPan(e); });
       window.addEventListener("mouseup", () => { mmDrag = false; });
+    }
+    // Minimappa richiudibile; su telefono è nascosta (ridotta al solo pulsante) di default.
+    const mmEl = $("#minimap"), mmBtn = $("#minimapToggle");
+    if (mmEl && mmBtn) {
+      const MM_KEY = "albero-mm-collapsed";
+      const applyMM = (collapsed) => { mmEl.classList.toggle("collapsed", collapsed); if (!collapsed) drawMinimap(); };
+      let collapsed;
+      try { const s = localStorage.getItem(MM_KEY); collapsed = s === null ? window.innerWidth <= 700 : s === "1"; } catch (_) { collapsed = window.innerWidth <= 700; }
+      applyMM(collapsed);
+      mmBtn.addEventListener("click", () => {
+        const next = !mmEl.classList.contains("collapsed");
+        applyMM(next);
+        try { localStorage.setItem(MM_KEY, next ? "1" : "0"); } catch (_) {}
+      });
     }
     $("#modalClose").addEventListener("click", closeModal);
     // Scheda persona: chiusura con X, clic fuori (overlay) o tasto Esc.
