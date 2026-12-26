@@ -1782,6 +1782,170 @@
     });
   }
 
+  // ============================================================ UNISCI DOPPIONI
+  // Unisce famiglie con la stessa coppia di coniugi (unendo i figli), per non duplicare.
+  function dedupeFamilies() {
+    const byKey = {}; const keep = [];
+    for (const f of state.families) {
+      if (f.husb && f.wife) {
+        const key = f.husb + "|" + f.wife;
+        if (byKey[key]) {
+          const t = byKey[key];
+          for (const c of f.children) if (!t.children.includes(c)) t.children.push(c);
+          if (!t.marriageDate && f.marriageDate) t.marriageDate = f.marriageDate;
+          if (!t.marriagePlace && f.marriagePlace) t.marriagePlace = f.marriagePlace;
+          continue; // f assorbita nell'altra
+        }
+        byKey[key] = f;
+      }
+      keep.push(f);
+    }
+    state.families = keep;
+  }
+
+  // Fonde la scheda `dupId` dentro `keepId` applicando i valori scelti campo per campo.
+  function mergePersons(keepId, dupId, chosen) {
+    const keep = findPerson(keepId), dup = findPerson(dupId);
+    if (!keep || !dup) return;
+    const oldKeepPhoto = keep.photo || "", oldDupPhoto = dup.photo || "";
+    const fields = ["first", "last", "sex", "birth", "birthPlace", "death", "deathPlace", "notes", "sourceType", "sourceUrl", "photo"];
+    for (const f of fields) {
+      const src = chosen[f] === "B" ? dup : keep;
+      keep[f] = src[f];
+    }
+    keep.deceased = !!(keep.death || keep.deathPlace);
+    // Trasferisce i collegamenti da dup a keep, evitando auto-matrimoni e figli duplicati.
+    for (const fam of state.families) {
+      const husbWasDup = fam.husb === dupId, wifeWasDup = fam.wife === dupId;
+      if (husbWasDup && fam.wife === keepId) fam.husb = null;        // erano coniugi tra loro
+      else if (wifeWasDup && fam.husb === keepId) fam.wife = null;
+      else { if (husbWasDup) fam.husb = keepId; if (wifeWasDup) fam.wife = keepId; }
+      if (fam.children.includes(dupId)) {
+        const out = [];
+        for (const c of fam.children) { const cc = c === dupId ? keepId : c; if (!out.includes(cc)) out.push(cc); }
+        fam.children = out;
+      }
+    }
+    state.persons = state.persons.filter((p) => p.id !== dupId);
+    dedupeFamilies();
+    state.families = state.families.filter((f) => f.husb || f.wife || f.children.length);
+    if (viewState.focusId === dupId) viewState.focusId = keepId;
+    if (detailId === dupId) { detailId = keepId; }
+    save(`Unite le schede: ${fullName(dup)} → ${fullName(keep)}`);
+    render();
+    // Foto non più referenziate: rimuovi da Storage (best effort, non blocca).
+    const finalPhoto = keep.photo || "";
+    if (oldKeepPhoto && oldKeepPhoto !== finalPhoto) deletePhotoBestEffort(oldKeepPhoto);
+    if (oldDupPhoto && oldDupPhoto !== finalPhoto) deletePhotoBestEffort(oldDupPhoto);
+  }
+
+  // Confronto campo per campo tra due schede, con scelta del valore da tenere.
+  function openMerge(aId, bId) {
+    if (!ensureCanEdit()) return;
+    if (aId === bId) { alert("Scegli due schede diverse."); return; }
+    const a = findPerson(aId), b = findPerson(bId);
+    if (!a || !b) return;
+    const fields = [
+      ["first", "Nome"], ["last", "Cognome"], ["sex", "Sesso"],
+      ["birth", "Data nascita"], ["birthPlace", "Luogo nascita"],
+      ["death", "Data morte"], ["deathPlace", "Luogo morte"],
+      ["notes", "Note"], ["sourceType", "Fonte"], ["sourceUrl", "Link fonte"], ["photo", "Foto"],
+    ];
+    const showVal = (p, f) => {
+      if (f === "sex") return p.sex === "F" ? "Femmina" : p.sex === "M" ? "Maschio" : "Non spec.";
+      if (f === "sourceType") return sourceMeta(p.sourceType || "ignota").label;
+      if (f === "photo") return p.photo ? "sì" : "no";
+      if (f === "notes") return (p.notes || "").slice(0, 80);
+      return p[f] || "";
+    };
+    const def = (f) => (a[f] ? "A" : (b[f] ? "B" : "A"));
+    const rows = fields.map(([f, label]) => {
+      const d = def(f);
+      const va = escapeHtml(showVal(a, f)) || "<i>—</i>";
+      const vb = escapeHtml(showVal(b, f)) || "<i>—</i>";
+      return `<div class="merge-field">
+        <div class="merge-label">${label}</div>
+        <label class="merge-opt"><input type="radio" name="mf_${f}" value="A" ${d === "A" ? "checked" : ""}> <span><b>A</b> ${va}</span></label>
+        <label class="merge-opt"><input type="radio" name="mf_${f}" value="B" ${d === "B" ? "checked" : ""}> <span><b>B</b> ${vb}</span></label>
+      </div>`;
+    }).join("");
+    const fam = (p) => {
+      const cf = familyAsChild(p.id);
+      const parents = cf ? [findPerson(cf.husb), findPerson(cf.wife)].filter(Boolean).map(fullName).join(", ") : "";
+      const sp = familiesAsSpouse(p.id).map((f) => { const s = findPerson(partnerOf(f.id, p.id)); return s ? fullName(s) : null; }).filter(Boolean).join(", ");
+      const ch = [...new Set(familiesAsSpouse(p.id).flatMap((f) => f.children.map(findPerson).filter(Boolean)).map(fullName))].join(", ");
+      return { parents, sp, ch };
+    };
+    const fa = fam(a), fb = fam(b);
+    const famRow = (label, va, vb) => `<div class="merge-fam-row"><span class="merge-label">${label}</span><span><b>A</b> ${escapeHtml(va) || "—"}</span><span><b>B</b> ${escapeHtml(vb) || "—"}</span></div>`;
+    const body = openModal("Unisci due schede", `
+      <p class="focus-none">Scegli campo per campo quale valore tenere. I collegamenti familiari verranno uniti; la scheda duplicata sarà eliminata.</p>
+      <div class="merge-cols"><div><b>A</b> ${escapeHtml(fullName(a))}</div><div><b>B</b> ${escapeHtml(fullName(b))}</div></div>
+      <div id="mergeFields">${rows}</div>
+      <div class="focus-sect"><h4>Collegamenti (verranno uniti)</h4>
+        ${famRow("Genitori", fa.parents, fb.parents)}
+        ${famRow("Coniugi", fa.sp, fb.sp)}
+        ${famRow("Figli", fa.ch, fb.ch)}
+      </div>
+      <div class="focus-actions">
+        <button class="btn" id="mergeCancel">Annulla</button>
+        <button class="btn btn-primary" id="mergeGo">Unisci</button>
+      </div>`);
+    body.querySelector("#mergeCancel").addEventListener("click", closeModal);
+    body.querySelector("#mergeGo").addEventListener("click", () => {
+      const chosen = {};
+      for (const [f] of fields) { const r = body.querySelector(`input[name="mf_${f}"]:checked`); chosen[f] = r ? r.value : "A"; }
+      const relB = familiesAsSpouse(bId).length + (familyAsChild(bId) ? 1 : 0);
+      const msg = `Unire le due schede?\n\nMANTENGO: ${fullName(a)} (${aId})\nELIMINO: ${fullName(b)} (${bId})\n\nI collegamenti della scheda eliminata (${relB} famiglie collegate) passeranno a quella mantenuta.\n\nContinuare?`;
+      if (!confirm(msg)) return;
+      closeModal();
+      mergePersons(aId, bId, chosen);
+    });
+  }
+
+  // Coppie candidate al confronto: stesso nome/cognome e anni di nascita uguali o simili (±1).
+  function computeDuplicatePairs() {
+    const byName = {};
+    for (const p of state.persons) {
+      const key = norm(fullName(p));
+      if (!key) continue;
+      (byName[key] = byName[key] || []).push(p);
+    }
+    const pairs = [];
+    for (const key in byName) {
+      const arr = byName[key];
+      for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
+        const A = arr[i], B = arr[j];
+        const ya = yearOf(A.birth), yb = yearOf(B.birth);
+        const dateSim = (ya == null || yb == null) ? true : Math.abs(ya - yb) <= 1;
+        if (dateSim) pairs.push({ a: A, b: B });
+      }
+    }
+    return pairs;
+  }
+
+  function openDuplicatesPanel() {
+    const pairs = computeDuplicatePairs();
+    const rows = pairs.map(({ a, b }) => `
+      <div class="dupe-row">
+        <div><b>${escapeHtml(fullName(a))}</b><br><span class="mini-extra">${escapeHtml(formatDates(a) || "—")}</span></div>
+        <div><b>${escapeHtml(fullName(b))}</b><br><span class="mini-extra">${escapeHtml(formatDates(b) || "—")}</span></div>
+        <button class="btn btn-sm" data-a="${a.id}" data-b="${b.id}">Confronta</button>
+      </div>`).join("");
+    const html = pairs.length
+      ? `<p class="focus-none">${pairs.length} coppie con stesso nome e date uguali/simili. Controlla e unisci quelle giuste.</p>${rows}`
+      : `<p class="focus-none">Nessun possibile doppione trovato 🎉</p>`;
+    const body = openModal("Possibili doppioni", html);
+    body.querySelectorAll(".dupe-row button").forEach((btn) => btn.addEventListener("click", () => { closeModal(); openMerge(btn.dataset.a, btn.dataset.b); }));
+  }
+
+  // Seleziona due schede e apre il confronto.
+  function startMergeFlow() {
+    openPersonPicker({ title: "Unisci: scegli la prima scheda", onPick: (id1) => {
+      openPersonPicker({ title: "Unisci: scegli la seconda scheda", excludeIds: [id1], onPick: (id2) => openMerge(id1, id2) });
+    } });
+  }
+
   function deletePerson(id) {
     if (!ensureCanEdit()) return;
     const removed = findPerson(id) || {};
@@ -2562,6 +2726,8 @@
     // Nuove funzioni
     $("#btnStats").addEventListener("click", openStats);
     $("#btnToVerify").addEventListener("click", openToVerify);
+    $("#btnDupes").addEventListener("click", openDuplicatesPanel);
+    $("#btnMerge").addEventListener("click", startMergeFlow);
     $("#btnHistory").addEventListener("click", openHistory);
     $("#btnPng").addEventListener("click", () => exportPNG());
     $("#btnPrint").addEventListener("click", () => exportPNG(false, true));

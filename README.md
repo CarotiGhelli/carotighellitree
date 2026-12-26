@@ -30,6 +30,9 @@ push su GitHub.
 - **Fonte e affidabilità**: ogni persona ha un tipo di fonte (atto, albero da verificare,
   racconto familiare, ignota) con badge colorato e link opzionale. Menu **⋯ → 🔶 Da verificare**
   elenca le persone con fonte da controllare.
+- **Unisci doppioni** (menu **⋯**): confronto campo per campo tra due schede e scelta dei valori
+  da tenere; i collegamenti del doppione passano alla scheda mantenuta senza creare famiglie o
+  figli duplicati. **⋯ → 🟰 Possibili doppioni** elenca le coppie con stesso nome e date simili.
 - **Importa GEDCOM**: carica un file `.ged` (formato standard di MyHeritage, Ancestry, ecc.).
 - **Esporta GEDCOM**: scarica l'albero in `.ged`, riapribile su altri programmi.
 - **Backup / Ripristina**: salva o ricarica una copia completa in `.json`.
