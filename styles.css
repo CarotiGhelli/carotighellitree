@@ -501,3 +501,9 @@ html, body {
 .kin-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .kin-arrow { color: var(--muted); }
 
+/* ---------- Luoghi e linea del tempo ---------- */
+.tl-legend { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+.tl-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 4px; }
+.tl-dot.natal { background: #36a9d6; }
+.tl-dot.mort { background: #9aa7b2; }
+

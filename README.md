@@ -42,6 +42,9 @@ push su GitHub.
 - **Calcolatore di parentela** (menu **⋯ → 🧮 Parentela**): scegli due persone e ottieni il grado
   di parentela in italiano (genitore, nonno, zio, cugino di 1°/2° grado, ecc.), con linea
   paterna/materna e la catena di collegamento; gestisce affinità (coniugi, suoceri, cognati).
+- **Luoghi e linea del tempo** (menu **⋯ → 🗺️ Luoghi/Tempo**): grafico delle nascite e dei
+  decessi per decennio e riepilogo dei luoghi di nascita/morte per frequenza. (Non c'è una mappa
+  geografica interattiva, per non inviare i nomi dei luoghi a servizi esterni.)
 - **Importa GEDCOM**: carica un file `.ged` (formato standard di MyHeritage, Ancestry, ecc.).
 - **Esporta GEDCOM**: scarica l'albero in `.ged`, riapribile su altri programmi.
 - **Backup / Ripristina**: salva o ricarica una copia completa in `.json`.

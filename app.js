@@ -1800,6 +1800,62 @@
     } });
   }
 
+  // ============================================================ LUOGHI E LINEA DEL TEMPO
+  // Nascite e decessi per decennio (nessun servizio esterno, solo dati già presenti).
+  function computeTimeline() {
+    const births = {}, deaths = {};
+    let minY = Infinity, maxY = -Infinity;
+    for (const p of state.persons) {
+      const by = yearOf(p.birth);
+      if (by != null) { const dec = Math.floor(by / 10) * 10; births[dec] = (births[dec] || 0) + 1; minY = Math.min(minY, dec); maxY = Math.max(maxY, dec); }
+      const dy = yearOf(p.death);
+      if (dy != null) { const dec = Math.floor(dy / 10) * 10; deaths[dec] = (deaths[dec] || 0) + 1; minY = Math.min(minY, dec); maxY = Math.max(maxY, dec); }
+    }
+    if (!isFinite(minY)) return { decades: [], births, deaths };
+    const decades = []; for (let d = minY; d <= maxY; d += 10) decades.push(d);
+    return { decades, births, deaths };
+  }
+  function timelineSvg(tl) {
+    const n = tl.decades.length;
+    if (!n) return `<p class="focus-none">Nessuna data disponibile.</p>`;
+    const W = 560, H = 180, padL = 30, padB = 24, padT = 10;
+    const maxC = Math.max(1, ...tl.decades.map((d) => Math.max(tl.births[d] || 0, tl.deaths[d] || 0)));
+    const bw = (W - padL - 10) / n, barW = Math.max(3, bw * 0.32), baseY = H - padB;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Linea del tempo">`;
+    svg += `<line x1="${padL}" y1="${baseY}" x2="${W - 10}" y2="${baseY}" stroke="#c7d0d8"/>`;
+    tl.decades.forEach((d, i) => {
+      const x = padL + i * bw, b = tl.births[d] || 0, dd = tl.deaths[d] || 0;
+      const hB = (baseY - padT) * (b / maxC), hD = (baseY - padT) * (dd / maxC);
+      svg += `<rect x="${x + 2}" y="${baseY - hB}" width="${barW}" height="${hB}" fill="#36a9d6"><title>${d}: ${b} nascite</title></rect>`;
+      svg += `<rect x="${x + 3 + barW}" y="${baseY - hD}" width="${barW}" height="${hD}" fill="#9aa7b2"><title>${d}: ${dd} decessi</title></rect>`;
+      if (n <= 12 || i % 2 === 0) svg += `<text x="${x + bw / 2}" y="${H - 6}" font-size="9" text-anchor="middle" fill="#8795a1">${d}</text>`;
+    });
+    svg += `</svg>`;
+    return svg;
+  }
+  function computePlaces() {
+    const b = {}, d = {};
+    for (const p of state.persons) {
+      const bp = (p.birthPlace || "").trim(); if (bp) b[bp] = (b[bp] || 0) + 1;
+      const dp = (p.deathPlace || "").trim(); if (dp) d[dp] = (d[dp] || 0) + 1;
+    }
+    const top = (o) => Object.entries(o).sort((a, b2) => b2[1] - a[1]).slice(0, 20);
+    return { births: top(b), deaths: top(d) };
+  }
+  function openPlacesTimeline() {
+    const tl = computeTimeline(), pl = computePlaces();
+    const list = (arr) => arr.length
+      ? arr.map(([name, n]) => `<div class="stats-row"><span>${escapeHtml(name)}</span><b>${n}</b></div>`).join("")
+      : `<p class="focus-none">Nessun luogo registrato.</p>`;
+    const html = `<div class="focus-sect"><h4>Linea del tempo (nascite e decessi per decennio)</h4>
+        <div class="tl-legend"><span class="tl-dot natal"></span> nascite <span class="tl-dot mort"></span> decessi</div>
+        ${timelineSvg(tl)}</div>
+      <div class="focus-sect"><h4>Luoghi di nascita (per frequenza)</h4>${list(pl.births)}</div>
+      <div class="focus-sect"><h4>Luoghi di morte (per frequenza)</h4>${list(pl.deaths)}</div>
+      <p class="focus-none">Per non inviare i nomi dei luoghi a servizi esterni, qui non c'è una mappa geografica interattiva: mostra i luoghi per frequenza e la linea del tempo.</p>`;
+    openModal("Luoghi e linea del tempo", html);
+  }
+
   function addChildTo(parentId) {
     if (!ensureCanEdit()) return;
     const parentName = fullName(findPerson(parentId) || {});
@@ -2937,6 +2993,7 @@
 
     // Nuove funzioni
     $("#btnStats").addEventListener("click", openStats);
+    $("#btnPlaces").addEventListener("click", openPlacesTimeline);
     $("#btnToVerify").addEventListener("click", openToVerify);
     $("#btnDupes").addEventListener("click", openDuplicatesPanel);
     $("#btnMerge").addEventListener("click", startMergeFlow);
