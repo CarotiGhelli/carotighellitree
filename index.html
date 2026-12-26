@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Albero Genealogico — Caroti Ghelli</title>
-  <link rel="stylesheet" href="styles.css?v=32" />
+  <link rel="stylesheet" href="styles.css?v=34" />
 </head>
 <body>
 
@@ -50,6 +50,7 @@
         <button id="btnSelect" class="btn btn-icon" title="Seleziona più persone ed eliminale insieme">☑️<span class="more-label">Seleziona</span></button>
         <button id="btnPath" class="btn btn-icon" title="Evidenzia il legame di parentela tra due persone">🧭<span class="more-label">Percorso</span></button>
         <button id="btnStats" class="btn btn-icon" title="Statistiche e compleanni">📊<span class="more-label">Statistiche</span></button>
+        <button id="btnToVerify" class="btn btn-icon" title="Elenco delle persone con fonte da verificare">🔶<span class="more-label">Da verificare</span></button>
         <button id="btnHistory" class="btn btn-icon" title="Cronologia delle modifiche">🕐<span class="more-label">Cronologia</span></button>
         <button id="btnPng" class="btn btn-icon" title="Scarica un'immagine PNG dell'albero">📷<span class="more-label">Esporta PNG</span></button>
         <button id="btnPrint" class="btn btn-icon" title="Stampa l'albero o salvalo in PDF">🖨️<span class="more-label">Stampa / PDF</span></button>
@@ -163,6 +164,25 @@
         <span>Note</span>
         <textarea id="fNotes" rows="3" placeholder="Annotazioni libere"></textarea>
       </label>
+      <fieldset class="source-box">
+        <legend>Fonte e affidabilità</legend>
+        <div class="source-row">
+          <label class="field" style="flex:1;margin-bottom:0">
+            <span>Fonte del dato</span>
+            <select id="fSourceType">
+              <option value="ignota">Fonte ignota / non specificata</option>
+              <option value="atto">Atto originale (letto)</option>
+              <option value="racconto">Racconto familiare</option>
+              <option value="albero">Albero altrui (da verificare)</option>
+            </select>
+          </label>
+          <span id="fSourceBadge" class="source-badge ignota"></span>
+        </div>
+        <label class="field" style="margin-top:10px;margin-bottom:0">
+          <span>Link alla fonte (opzionale)</span>
+          <input type="url" id="fSourceUrl" placeholder="https://…" />
+        </label>
+      </fieldset>
       <fieldset class="relations">
         <legend>Relazioni</legend>
         <div class="rel-buttons">
@@ -186,7 +206,7 @@
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-storage-compat.js"></script>
 
   <script src="firebase-config.js"></script>
-  <script src="gedcom.js?v=32"></script>
-  <script src="app.js?v=32"></script>
+  <script src="gedcom.js?v=34"></script>
+  <script src="app.js?v=34"></script>
 </body>
 </html>

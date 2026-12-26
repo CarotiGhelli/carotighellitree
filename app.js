@@ -371,6 +371,7 @@
     if (!confirm(`Ripristinare l'albero allo stato salvato ${whenStr ? `il ${whenStr}` : ""} (${v.persons.length} persone)?\n\nLo stato attuale non andrà perso: diventerà a sua volta una versione recuperabile.`)) return;
     state = { persons: deepClone(v.persons), families: deepClone(v.families) };
     seq = typeof v.seq === "number" ? v.seq : seq;
+    ensurePersonSources();
     save(`Ripristino alla versione del ${whenStr || v.id}`);
     render();
     closeModal();
@@ -398,6 +399,7 @@
           seq = data.seq || 1;
           historyLog = Array.isArray(data.history) ? data.history : [];
           lastKnownRev = typeof data.rev === "number" ? data.rev : 0;
+          ensurePersonSources();
           render();
         }
       },
@@ -1430,6 +1432,9 @@
     $("#fBirth").value = p.birth || ""; $("#fBirthPlace").value = p.birthPlace || "";
     $("#fDeath").value = p.death || ""; $("#fDeathPlace").value = p.deathPlace || "";
     $("#fNotes").value = p.notes || "";
+    $("#fSourceType").value = p.sourceType || "ignota";
+    $("#fSourceUrl").value = p.sourceUrl || "";
+    updateSourceBadge();
     dateHelpersSync.forEach((f) => f());
     $("#fBirthHint").hidden = looksLikeValidDate(p.birth);
     $("#fDeathHint").hidden = looksLikeValidDate(p.death);
@@ -1521,6 +1526,7 @@
     p.death = $("#fDeath").value.trim(); p.deathPlace = $("#fDeathPlace").value.trim();
     p.deceased = !!(p.death || p.deathPlace);
     p.notes = $("#fNotes").value; p.photo = tempPhoto || "";
+    p.sourceType = $("#fSourceType").value || "ignota"; p.sourceUrl = $("#fSourceUrl").value.trim();
     save(`Modificata la scheda di ${fullName(p)}`); render();
     // La vecchia foto (se sostituita o rimossa) va cancellata da Storage SOLO ora che il
     // salvataggio è stato avviato: se ci pensassimo al clic su "Rimuovi", chiudendo
@@ -1531,9 +1537,54 @@
 
   // ============================================================ OPERAZIONI RELAZIONALI
   function createPerson(opts) {
-    const p = Object.assign({ id: newId("I"), first: "Nuova", last: "Persona", sex: "U", birth: "", birthPlace: "", death: "", deathPlace: "", deceased: false, notes: "", photo: "" }, opts || {});
+    const p = Object.assign({ id: newId("I"), first: "Nuova", last: "Persona", sex: "U", birth: "", birthPlace: "", death: "", deathPlace: "", deceased: false, notes: "", photo: "", sourceType: "ignota", sourceUrl: "" }, opts || {});
     if (!opts || !opts.id) p.id = newId("I");
     state.persons.push(p); return p;
+  }
+
+  // ============================================================ FONTE E AFFIDABILITÀ
+  // Etichette e colori dei tipi di fonte (usati da badge e lista "da verificare").
+  const SOURCE_META = {
+    ignota: { label: "Fonte ignota", cls: "ignota" },
+    atto: { label: "Atto originale", cls: "atto" },
+    racconto: { label: "Racconto familiare", cls: "racconto" },
+    albero: { label: "Da verificare", cls: "albero" },
+  };
+  function sourceMeta(t) { return SOURCE_META[t] || SOURCE_META.ignota; }
+
+  // Garantisce che ogni persona abbia i campi fonte (retro-compatibile con i backup
+  // vecchi: chi non li ha diventa "ignota"). Non altera i valori già presenti.
+  function ensurePersonSources() {
+    for (const p of state.persons) {
+      if (!p.sourceType) p.sourceType = "ignota";
+      if (typeof p.sourceUrl !== "string") p.sourceUrl = "";
+    }
+  }
+
+  // Aggiorna il badge colorato in base al valore del selettore fonte.
+  function updateSourceBadge() {
+    const sel = document.getElementById("fSourceType");
+    const badge = document.getElementById("fSourceBadge");
+    if (!sel || !badge) return;
+    const meta = sourceMeta(sel.value);
+    badge.textContent = meta.label;
+    badge.className = "source-badge " + meta.cls;
+  }
+
+  // Elenco delle persone con fonte da verificare (albero altrui oppure ignota).
+  function openToVerify() {
+    const items = state.persons.filter((p) => {
+      const t = p.sourceType || "ignota";
+      return t === "albero" || t === "ignota";
+    });
+    const rows = items.map((p) => {
+      const meta = sourceMeta(p.sourceType || "ignota");
+      const extra = [meta.label, formatDates(p)].filter(Boolean).join(" · ");
+      return miniPersonHtml(p, extra);
+    }).join("");
+    const html = `<p class="focus-none">${items.length} persone con fonte da verificare (albero altrui o ignota). Clicca una riga per aprire la scheda e aggiornare la fonte.</p>` + (rows || `<p class="focus-none">Nessuna persona da verificare 🎉</p>`);
+    const body = openModal("Dati da verificare", html);
+    body.querySelectorAll(".mini-person").forEach((row) => row.addEventListener("click", () => { closeModal(); openEditor(row.dataset.id); }));
   }
 
   function addChildTo(parentId) {
@@ -1590,6 +1641,143 @@
     if (!f.husb && !f.wife && !f.children.length) state.families = state.families.filter((x) => x.id !== famId);
   }
 
+  // ============================================================ COLLEGAMENTO PERSONE ESISTENTI
+  // True se `ancestorId` è un antenato di `personId` (risalendo di genitore in genitore).
+  // Serve per impedire i cicli (una persona antenata di sé stessa).
+  function isAncestorOf(ancestorId, personId) {
+    if (ancestorId === personId) return true;
+    const g = buildGraph();
+    const seen = new Set(); const st = [personId];
+    while (st.length) {
+      const x = st.pop();
+      if (seen.has(x)) continue; seen.add(x);
+      for (const p of (g.parent[x] || [])) { if (p === ancestorId) return true; st.push(p); }
+    }
+    return false;
+  }
+
+  // Assegna due coniugi agli slot husb/wife in base al sesso (fallback: riusa lo slot già occupato da 'a').
+  function assignCouple(fam, a, b) {
+    const man = [a, b].find((x) => x.sex === "M");
+    const woman = [a, b].find((x) => x.sex === "F");
+    if (man && woman) { fam.husb = man.id; fam.wife = woman.id; return; }
+    if (fam.husb === a.id) fam.wife = b.id;
+    else if (fam.wife === a.id) fam.husb = b.id;
+    else if (a.sex === "F") { fam.wife = a.id; fam.husb = b.id; }
+    else { fam.husb = a.id; fam.wife = b.id; }
+  }
+
+  // Inserisce `parent` come genitore in `fam`. Ritorna "ok" | "already" | "full".
+  function setParentInFamily(fam, parent) {
+    if (fam.husb === parent.id || fam.wife === parent.id) return "already";
+    let slot = parent.sex === "F" ? "wife" : parent.sex === "M" ? "husb" : (!fam.husb ? "husb" : !fam.wife ? "wife" : null);
+    if (slot && !fam[slot]) { fam[slot] = parent.id; return "ok"; }
+    if (!fam.husb) { fam.husb = parent.id; return "ok"; }
+    if (!fam.wife) { fam.wife = parent.id; return "ok"; }
+    return "full";
+  }
+
+  function linkParent(childId, parentId) {
+    if (!ensureCanEdit()) return;
+    const child = findPerson(childId), parent = findPerson(parentId);
+    if (!child || !parent) return;
+    if (childId === parentId) { alert("Una persona non può essere genitore di sé stessa."); return; }
+    if (isAncestorOf(childId, parentId)) { alert("Collegamento non valido: creerebbe un ciclo (una persona sarebbe antenata di sé stessa)."); return; }
+    let fam = familyAsChild(childId);
+    if (fam) {
+      const r = setParentInFamily(fam, parent);
+      if (r === "already") { showToast("Già collegato come genitore."); return; }
+      if (r === "full") { alert("Questa persona ha già due genitori registrati. Scollega uno dei due prima di collegarne un altro."); return; }
+    } else {
+      fam = { id: newId("F"), husb: null, wife: null, children: [childId] };
+      state.families.push(fam);
+      setParentInFamily(fam, parent);
+    }
+    save(`Collegato ${fullName(parent)} come genitore di ${fullName(child)}`);
+    render(); openEditor(childId);
+  }
+
+  function linkSpouse(personId, spouseId) {
+    if (!ensureCanEdit()) return;
+    const a = findPerson(personId), b = findPerson(spouseId);
+    if (!a || !b) return;
+    if (personId === spouseId) { alert("Una persona non può essere coniuge di sé stessa."); return; }
+    if (familiesAsSpouse(personId).some((f) => partnerOf(f.id, personId) === spouseId)) { showToast("Già collegati come coniugi."); return; }
+    // Riusa una famiglia del soggetto con lo slot partner libero, altrimenti creane una nuova.
+    let fam = familiesAsSpouse(personId).find((f) => !partnerOf(f.id, personId));
+    if (!fam) { fam = { id: newId("F"), husb: null, wife: null, children: [] }; state.families.push(fam); }
+    assignCouple(fam, a, b);
+    save(`Collegato ${fullName(b)} come coniuge di ${fullName(a)}`);
+    render(); openEditor(personId);
+  }
+
+  function linkChild(parentId, childId) {
+    if (!ensureCanEdit()) return;
+    const parent = findPerson(parentId), child = findPerson(childId);
+    if (!parent || !child) return;
+    if (parentId === childId) { alert("Una persona non può essere figlia di sé stessa."); return; }
+    if (isAncestorOf(childId, parentId)) { alert("Collegamento non valido: creerebbe un ciclo."); return; }
+    let fam = familiesAsSpouse(parentId)[0];
+    const existing = familyAsChild(childId);
+    if (existing && (!fam || existing.id !== fam.id)) { alert("Questa persona ha già dei genitori registrati. Scollegala prima dai suoi genitori attuali."); return; }
+    if (!fam) { fam = { id: newId("F"), husb: null, wife: null, children: [] }; state.families.push(fam); if (parent.sex === "F") fam.wife = parentId; else fam.husb = parentId; }
+    if (fam.children.includes(childId)) { showToast("Già collegato/a come figlio/a."); return; }
+    fam.children.push(childId);
+    save(`Collegato ${fullName(child)} come figlio/a di ${fullName(parent)}`);
+    render(); openEditor(parentId);
+  }
+
+  // Selettore con ricerca per scegliere una persona esistente (mostra le date per distinguere gli omonimi).
+  function openPersonPicker(opts) {
+    const excluded = new Set(opts.excludeIds || []);
+    const body = openModal(opts.title || "Scegli una persona", `
+      <div class="search-wrap" style="width:100%">
+        <input id="pickerSearch" type="search" placeholder="🔍 Cerca nome o cognome…" autocomplete="off" style="width:100%" />
+      </div>
+      <div id="pickerList" class="picker-list"></div>`);
+    const input = body.querySelector("#pickerSearch");
+    const list = body.querySelector("#pickerList");
+    const renderList = () => {
+      const words = norm(input.value).split(/\s+/).filter(Boolean);
+      let items = state.persons.filter((p) => !excluded.has(p.id));
+      if (words.length) items = items.filter((p) => { const hay = norm(fullName(p)); return words.every((w) => hay.includes(w)); });
+      items = items.slice(0, 60);
+      if (!items.length) { list.innerHTML = `<p class="focus-none">Nessuna persona trovata.</p>`; return; }
+      list.innerHTML = items.map((p) => miniPersonHtml(p, formatDates(p))).join("");
+      list.querySelectorAll(".mini-person").forEach((row) => row.addEventListener("click", () => { const id = row.dataset.id; closeModal(); opts.onPick(id); }));
+    };
+    input.addEventListener("input", renderList);
+    renderList();
+    setTimeout(() => input.focus(), 40);
+  }
+
+  // Scelta "crea nuovo" / "collega esistente" per ogni punto di aggiunta parente.
+  function openRelationChoice(kind, personId) {
+    if (!ensureCanEdit()) return;
+    const who = findPerson(personId); if (!who) return;
+    const titles = { partner: "Aggiungi coniuge/partner", child: "Aggiungi figlio/a", parents: "Aggiungi genitore" };
+    const body = openModal(`${titles[kind]} di ${fullName(who)}`, `
+      <div class="choice-buttons">
+        <button class="btn btn-primary" id="relNew">Crea nuova persona</button>
+        <button class="btn" id="relLink">Collega persona esistente…</button>
+      </div>`);
+    body.querySelector("#relNew").addEventListener("click", () => {
+      closeModal();
+      if (kind === "partner") addPartner(personId);
+      else if (kind === "child") addChildTo(personId);
+      else { addParents(personId); openEditor(personId); }
+    });
+    body.querySelector("#relLink").addEventListener("click", () => {
+      closeModal();
+      const pickTitle = kind === "partner" ? "Scegli il coniuge/partner" : kind === "child" ? "Scegli il/la figlio/a" : "Scegli il genitore";
+      openPersonPicker({ title: pickTitle, excludeIds: [personId], onPick: (id) => {
+        if (kind === "partner") linkSpouse(personId, id);
+        else if (kind === "child") linkChild(personId, id);
+        else linkParent(personId, id);
+      } });
+    });
+  }
+
   function deletePerson(id) {
     if (!ensureCanEdit()) return;
     const removed = findPerson(id) || {};
@@ -1611,6 +1799,7 @@
     if (!data.persons.length) { alert("Nessuna persona trovata nel file GEDCOM."); return; }
     state = data; seq = 1;
     state.persons.forEach((p) => bumpSeq(p.id)); state.families.forEach((f) => bumpSeq(f.id));
+    ensurePersonSources();
     save("Importato albero da file GEDCOM"); render(); fitToScreen();
   }
   function bumpSeq(id) { const m = String(id).match(/(\d+)/); if (m) seq = Math.max(seq, parseInt(m[1], 10) + 1); }
@@ -1656,7 +1845,7 @@
     fam("F4", "I7", "I8", ["I12", "I15"]);
     fam("F5", "I12", "I13", ["I16", "I17"]);
     fam("F6", "I14", "I15", ["I18", "I19"]);
-    state = { persons: P, families: F }; seq = 20;
+    state = { persons: P, families: F }; seq = 20; ensurePersonSources();
   }
 
   // ============================================================ MODALE GENERICA
@@ -2226,15 +2415,16 @@
     $("#overlay").addEventListener("click", closeEditor);
     $("#btnSave").addEventListener("click", () => saveCurrent(false));
     dateHelpersSync = [setupDateHelper("fBirth"), setupDateHelper("fDeath")];
+    $("#fSourceType").addEventListener("change", updateSourceBadge);
     $("#fBirth").addEventListener("input", (e) => { $("#fBirthHint").hidden = looksLikeValidDate(e.target.value); });
     $("#fDeath").addEventListener("input", (e) => { $("#fDeathHint").hidden = looksLikeValidDate(e.target.value); });
     $("#btnDelete").addEventListener("click", () => {
       const p = findPerson(editingId);
       if (p && confirm(`Eliminare definitivamente "${fullName(p)}"?`)) { deletePerson(editingId); closeEditor(); }
     });
-    $("#relAddPartner").addEventListener("click", () => { saveCurrent(true); addPartner(editingId); });
-    $("#relAddChild").addEventListener("click", () => { saveCurrent(true); addChildTo(editingId); });
-    $("#relAddParents").addEventListener("click", () => { saveCurrent(true); addParents(editingId); openEditor(editingId); });
+    $("#relAddPartner").addEventListener("click", () => { saveCurrent(true); openRelationChoice("partner", editingId); });
+    $("#relAddChild").addEventListener("click", () => { saveCurrent(true); openRelationChoice("child", editingId); });
+    $("#relAddParents").addEventListener("click", () => { saveCurrent(true); openRelationChoice("parents", editingId); });
     $("#photoInput").addEventListener("change", (e) => {
       const file = e.target.files[0]; if (!file) return;
       const personId = editingId; // per verificare, al termine, che l'editor sia ancora sulla stessa persona
@@ -2275,7 +2465,7 @@
         if (!ensureCanEdit()) return;
         try {
           const d = JSON.parse(reader.result);
-          if (d.state && Array.isArray(d.state.persons)) { state = d.state; seq = d.seq || 20; save("Ripristinato da backup JSON"); render(); fitToScreen(); }
+          if (d.state && Array.isArray(d.state.persons)) { state = d.state; seq = d.seq || 20; ensurePersonSources(); save("Ripristinato da backup JSON"); render(); fitToScreen(); }
           else alert("File di backup non valido.");
         } catch { alert("Impossibile leggere il JSON."); }
       };
@@ -2290,6 +2480,7 @@
 
     // Nuove funzioni
     $("#btnStats").addEventListener("click", openStats);
+    $("#btnToVerify").addEventListener("click", openToVerify);
     $("#btnHistory").addEventListener("click", openHistory);
     $("#btnPng").addEventListener("click", () => exportPNG());
     $("#btnPrint").addEventListener("click", () => exportPNG(false, true));

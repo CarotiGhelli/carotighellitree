@@ -426,3 +426,22 @@ html, body {
   .focus-label { display: none; }
 
 }
+
+/* ---------- Collegamento persone esistenti ---------- */
+.choice-buttons { display: flex; flex-direction: column; gap: 10px; }
+.picker-list { max-height: 52vh; overflow-y: auto; margin-top: 8px; }
+.picker-list .mini-person { cursor: pointer; }
+
+/* ---------- Fonte e affidabilità ---------- */
+.source-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; margin-top: 6px; }
+.source-box legend { font-size: 12px; font-weight: 700; color: var(--muted); padding: 0 6px; }
+.source-row { display: flex; align-items: flex-end; gap: 10px; }
+.source-badge {
+  display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; white-space: nowrap; border: 1px solid transparent;
+}
+.source-badge.atto { background: #e6f6ec; color: #1f7a45; border-color: #b9e3c9; }
+.source-badge.albero { background: #fff6d9; color: #8a6400; border-color: #f0dda0; }
+.source-badge.racconto { background: #e8f0ff; color: #2f5bd0; border-color: #c3d6fb; }
+.source-badge.ignota { background: #eef1f4; color: #6b7785; border-color: #d6dde4; }
+

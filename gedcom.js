@@ -164,6 +164,12 @@
         out.push(`1 NOTE ${noteLines[0]}`);
         for (let i = 1; i < noteLines.length; i++) out.push(`2 CONT ${noteLines[i]}`);
       }
+      // Fonte e affidabilità: tag SOUR (se non "ignota") e link della fonte come NOTA.
+      const st = p.sourceType;
+      if ((st && st !== "ignota") || p.sourceUrl) {
+        out.push(`1 SOUR ${esc(st && st !== "ignota" ? st : "fonte")}`);
+        if (p.sourceUrl) out.push(`2 NOTE ${esc(p.sourceUrl)}`);
+      }
     }
 
     for (const f of data.families) {
