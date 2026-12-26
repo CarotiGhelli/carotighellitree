@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Albero Genealogico — Caroti Ghelli</title>
-  <link rel="stylesheet" href="styles.css?v=51" />
+  <link rel="stylesheet" href="styles.css?v=52" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -65,8 +65,8 @@
         <button id="btnPrint" class="btn btn-icon" title="Stampa l'albero o salvalo in PDF">🖨️<span class="more-label">Stampa / PDF</span></button>
 
         <span class="sep"></span>
-
-        <button id="btnReset" class="btn btn-danger">Svuota</button>
+        <span class="menu-danger-label">Zona pericolosa</span>
+        <button id="btnReset" class="btn btn-danger">🗑 Svuota albero</button>
       </div>
       <button id="btnMoreToggle" class="btn btn-icon more-toggle" title="Altre azioni">⋯</button>
       <button id="btnTheme" class="btn btn-icon" title="Tema scuro">🌙</button>
@@ -109,7 +109,7 @@
       <p>L'albero è vuoto.</p>
       <p>Premi <strong>+ Persona</strong> per iniziare, oppure <strong>Importa GEDCOM</strong>.</p>
     </div>
-    <div class="hint-pan">Trascina per spostare · rotellina/pizzico per zoom · clic = scheda persona · doppio clic = centra · doppio clic sullo sfondo = adatta</div>
+    <div class="hint-pan">Trascina per spostare · rotellina/pizzico per zoom · clic = famiglia · doppio clic = centra · ℹ = scheda</div>
     <div id="viewCaption" class="view-caption" hidden></div>
     <div id="zoomCtl" class="zoom-ctl">
       <span id="zoomPct" class="zoom-pct" title="Livello di zoom">100%</span>
@@ -203,7 +203,7 @@
         </label>
         <label class="field">
           <span>Luogo di nascita</span>
-          <input type="text" id="fBirthPlace" placeholder="Città" />
+          <textarea id="fBirthPlace" class="place-input" rows="3" placeholder="Città, provincia, regione"></textarea>
         </label>
       </div>
       <div class="field-row">
@@ -214,7 +214,7 @@
         </label>
         <label class="field">
           <span>Luogo di morte</span>
-          <input type="text" id="fDeathPlace" placeholder="Città" />
+          <textarea id="fDeathPlace" class="place-input" rows="3" placeholder="Città, provincia, regione"></textarea>
         </label>
       </div>
       <label class="field">
@@ -270,7 +270,6 @@
     <div class="detail-foot">
       <button id="detailCenter" class="btn">Centra nell'albero</button>
       <button id="detailExplore" class="btn">Esplora la sua famiglia</button>
-      <button id="detailEdit" class="btn btn-primary">✎ Modifica</button>
     </div>
   </aside>
 
@@ -282,7 +281,7 @@
 
   <script src="firebase-config.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="gedcom.js?v=51"></script>
-  <script src="app.js?v=51"></script>
+  <script src="gedcom.js?v=52"></script>
+  <script src="app.js?v=52"></script>
 </body>
 </html>

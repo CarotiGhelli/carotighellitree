@@ -23,6 +23,7 @@
   let saveTimer = null;
   let tempPhoto = null;
   let historyLog = []; // cronologia modifiche (specchiata su Firestore nel documento principale)
+  let sessionChanged = false; // c'è almeno una modifica non ancora annullabile in questa sessione
   let lastKnownRev = 0; // ultima versione del documento vista da questo dispositivo (rilevamento conflitti)
 
   const CARD_W = 160, CARD_H = 72;
@@ -422,8 +423,20 @@
     } catch (_) { /* stima best-effort, non deve mai bloccare il salvataggio */ }
   }
 
+  function updateUndoState() {
+    const b = document.getElementById("btnUndo");
+    if (b) {
+      b.disabled = !sessionChanged;
+      b.title = sessionChanged ? "Annulla l'ultima modifica" : "Nessuna modifica da annullare in questa sessione";
+    }
+    const h = document.getElementById("histUndo");
+    if (h) h.disabled = !sessionChanged;
+  }
+
   function save(label) {
     if (!window.db) return;
+    sessionChanged = true;
+    updateUndoState();
     clearTimeout(saveTimer);
     showToast("Salvando…", 60000);
     saveTimer = setTimeout(() => {
@@ -842,6 +855,15 @@
     setTimeout(() => centerOnPerson(id, true), 30);
     updateViewChrome();
   }
+  // Clic sulla carta (e sui capostipiti in "Tutto"): famiglia della persona in vista
+  // Discendenti, centrata ed evidenziata. La scheda si apre solo con il pulsante ℹ.
+  function focusFamily(id) {
+    if (!findPerson(id)) return;
+    closeDetail();
+    viewState.focusId = id;
+    setViewMode("descendants", true);
+  }
+
   function setViewMode(mode, fit) {
     viewState.mode = mode;
     if (mode !== "all" && !viewState.focusId) viewState.focusId = pickDefaultFocus();
@@ -1406,13 +1428,19 @@
         ${placeMarkup(p)}
       </div>
       ${statusMarkup(p)}
+      <span class="info-card" data-tip="Scheda" title="Apri scheda" role="button" tabindex="0" aria-label="Apri scheda">ℹ</span>
       <span class="edit-pencil" data-tip="Modifica" title="Modifica" role="button" tabindex="0" aria-label="Modifica persona">✎</span>
-      ${count > 0 ? `<span class="root-count" title="${count} discendenti registrati">${count}</span>` : ""}`;
-    el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); openEditor(p.id); });
+      ${count > 0 ? `<span class="root-count" title="${count} ${count === 1 ? "discendente registrato" : "discendenti registrati"}">${count}</span>` : ""}`;
+    el.querySelector(".info-card").addEventListener("click", (e) => { e.stopPropagation(); clearTimeout(el._ct); openDetail(p.id); });
+    el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); clearTimeout(el._ct); openEditor(p.id); });
     el.addEventListener("click", (e) => {
       e.stopPropagation();
-      openDetail(p.id);
+      if (selectMode) { toggleSelect(p.id); return; }
+      if (pathMode) { selectForPath(p.id); return; }
+      clearTimeout(el._ct);
+      el._ct = setTimeout(() => focusFamily(p.id), 220);
     });
+    el.addEventListener("dblclick", (e) => { e.stopPropagation(); clearTimeout(el._ct); if (selectMode || pathMode) return; centerOnPerson(p.id, true); });
     return el;
   }
 
@@ -1440,18 +1468,19 @@
         ${placeMarkup(p)}
       </div>
       ${statusMarkup(p)}
+      <span class="info-card" data-tip="Scheda" title="Apri scheda" role="button" tabindex="0" aria-label="Apri scheda">ℹ</span>
       <span class="edit-pencil" data-tip="Modifica" title="Modifica" role="button" tabindex="0" aria-label="Modifica persona">✎</span>`;
 
-    el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); openEditor(p.id); });
+    el.querySelector(".info-card").addEventListener("click", (e) => { e.stopPropagation(); clearTimeout(el._ct); openDetail(p.id); });
+    el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); clearTimeout(el._ct); openEditor(p.id); });
 
-    // Clic = apre la scheda di sola lettura (e seleziona la persona); doppio clic = centra
-    // nell'albero. Modifica solo con la matita.
+    // Clic = famiglia della persona in Discendenti; ℹ = scheda; matita = modifica.
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       if (selectMode) { toggleSelect(p.id); return; }
       if (pathMode) { selectForPath(p.id); return; }
       clearTimeout(el._ct);
-      el._ct = setTimeout(() => { openDetail(p.id); }, 220);
+      el._ct = setTimeout(() => focusFamily(p.id), 220);
     });
     el.addEventListener("dblclick", (e) => { e.stopPropagation(); clearTimeout(el._ct); if (selectMode || pathMode) return; centerOnPerson(p.id, true); });
 
@@ -1763,7 +1792,11 @@
   }
 
   function updateViewChrome() {
-    document.querySelectorAll("#viewModes .vm").forEach((b) => b.classList.toggle("active", b.dataset.mode === viewState.mode));
+    // La UI ha due soli pulsanti: "Discendenti" rappresenta anche Famiglia/Ascendenti.
+    document.querySelectorAll("#viewModes .vm").forEach((b) => {
+      const active = b.dataset.mode === "all" ? viewState.mode === "all" : viewState.mode !== "all";
+      b.classList.toggle("active", active);
+    });
     const lbl = document.getElementById("focusLabel");
     if (lbl) {
       if (viewState.mode === "all") {
@@ -1778,7 +1811,11 @@
       }
     }
     const hint = document.querySelector(".hint-pan");
-    if (hint) hint.textContent = "Trascina per spostare · rotellina/pizzico per zoom · clic = scheda persona · doppio clic = centra · doppio clic sullo sfondo = adatta";
+    if (hint) {
+      const full = "Trascina per spostare · rotellina/pizzico per zoom · clic = famiglia · doppio clic = centra · ℹ = scheda";
+      const short = "Clic = famiglia · doppio clic = centra · ℹ = scheda";
+      hint.textContent = window.innerWidth <= 1150 ? short : full;
+    }
     // Didascalia della vista: spiega criterio d'ordine e sovrapposizione dei conteggi.
     const cap = document.getElementById("viewCaption");
     if (cap) {
@@ -1960,9 +1997,9 @@
       const extra = [meta.label, formatDates(p)].filter(Boolean).join(" · ");
       return miniPersonHtml(p, extra);
     }).join("");
-    const html = `<p class="focus-none">${items.length} persone con fonte da verificare (albero altrui o ignota). Clicca una riga per aprire la scheda e aggiornare la fonte.</p>` + (rows || `<p class="focus-none">Nessuna persona da verificare 🎉</p>`);
+    const html = `<p class="focus-none">${items.length} persone con fonte da verificare (albero altrui o ignota). Clicca una riga per aprire la scheda; poi usa la matita per aggiornare la fonte.</p>` + (rows || `<p class="focus-none">Nessuna persona da verificare 🎉</p>`);
     const body = openModal("Dati da verificare", html);
-    body.querySelectorAll(".mini-person").forEach((row) => row.addEventListener("click", () => { closeModal(); openEditor(row.dataset.id); }));
+    body.querySelectorAll(".mini-person").forEach((row) => row.addEventListener("click", () => { closeModal(); openDetail(row.dataset.id); }));
   }
 
   // ============================================================ CONTROLLI DI COERENZA
@@ -2580,10 +2617,18 @@
   }
 
   // Coppie candidate al confronto: stesso nome/cognome e anni di nascita uguali o simili (±1).
+  function duplicateKey(p) {
+    if (!String(p.first || "").trim() && !String(p.last || "").trim()) return "";
+    return norm(fullName(p))
+      .replace(/["'«»“”]/g, " ")
+      .replace(/[^a-z0-9]+/g, " ")
+      .split(/\s+/).filter(Boolean).sort().join(" ");
+  }
+
   function computeDuplicatePairs() {
     const byName = {};
     for (const p of state.persons) {
-      const key = norm(fullName(p));
+      const key = duplicateKey(p);
       if (!key) continue;
       (byName[key] = byName[key] || []).push(p);
     }
@@ -2609,7 +2654,7 @@
         <button class="btn btn-sm" data-a="${a.id}" data-b="${b.id}">Confronta</button>
       </div>`).join("");
     const html = pairs.length
-      ? `<p class="focus-none">${pairs.length} coppie con stesso nome e date uguali/simili. Controlla e unisci quelle giuste.</p>${rows}`
+      ? `<p class="focus-none">${pairs.length} coppie con stesso nome (anche con nomi tra virgolette) e date uguali/simili. Controlla e unisci quelle giuste.</p>${rows}`
       : `<p class="focus-none">Nessun possibile doppione trovato 🎉</p>`;
     const body = openModal("Possibili doppioni", html);
     body.querySelectorAll(".dupe-row button").forEach((btn) => btn.addEventListener("click", () => { closeModal(); openMerge(btn.dataset.a, btn.dataset.b); }));
@@ -2723,14 +2768,37 @@
   }
   // Per le schede senza nome: un elemento distintivo (parenti, anni, luogo) al posto
   // di 13 righe identiche "(senza nome)".
-  function unnamedDescriptor(p) {
+  function unnamedDescriptor(p, depth) {
+    depth = depth || 0;
+    const named = (x) => !!(x && (String(x.first || "").trim() || String(x.last || "").trim()));
     const cf = familyAsChild(p.id);
     if (cf) {
-      const pars = [cf.husb, cf.wife].map(findPerson).filter(Boolean);
-      if (pars.length) return "figlio/a di " + pars.map(fullName).join(" e ");
+      const pars = [cf.husb, cf.wife].map(findPerson).filter(Boolean).filter(named);
+      if (pars.length) {
+        const word = p.sex === "F" ? "figlia di" : p.sex === "M" ? "figlio di" : "figlio/a di";
+        return word + " " + pars.map(fullName).join(" e ");
+      }
     }
-    const sp = familiesAsSpouse(p.id).map((f) => findPerson(partnerOf(f.id, p.id))).find(Boolean);
-    if (sp) return "coniuge di " + fullName(sp);
+    const spouses = familiesAsSpouse(p.id).map((f) => findPerson(partnerOf(f.id, p.id))).filter(Boolean);
+    const spNamed = spouses.find(named);
+    if (spNamed) return "coniuge di " + fullName(spNamed);
+    // Figli con nome: distinguono padre/madre anche quando entrambi i coniugi sono senza nome.
+    const kids = familiesAsSpouse(p.id).flatMap((f) => f.children.map(findPerson).filter(Boolean)).filter(named);
+    if (kids.length) {
+      const word = p.sex === "F" ? "madre di" : p.sex === "M" ? "padre di" : "genitore di";
+      return word + " " + fullName(kids[0]);
+    }
+    // Coniuge senza nome: usa i suoi genitori/figli per distinguere la riga.
+    if (spouses.length && depth < 2) {
+      const sp = spouses[0];
+      const spCf = familyAsChild(sp.id);
+      const spPars = spCf ? [spCf.husb, spCf.wife].map(findPerson).filter(Boolean).filter(named) : [];
+      if (spPars.length) return `coniuge di persona senza nome (figlio/a di ${spPars.map(fullName).join(" e ")})`;
+      const spKids = familiesAsSpouse(sp.id).flatMap((f) => f.children.map(findPerson).filter(Boolean)).filter(named);
+      if (spKids.length) return `coniuge di persona senza nome (genitore di ${fullName(spKids[0])})`;
+      const spMeta = [yearOf(sp.birth) ? "n. " + yearOf(sp.birth) : "", shortPlace(sp.birthPlace || sp.deathPlace || "")].filter(Boolean).join(" · ");
+      if (spMeta) return `coniuge di persona senza nome (${spMeta})`;
+    }
     const yr = yearOf(p.birth);
     const pl = shortPlace(p.birthPlace || p.deathPlace || "");
     if (yr || pl) return [yr ? "n. " + yr : "", pl].filter(Boolean).join(" · ");
@@ -2852,7 +2920,6 @@
     html += `<div class="focus-actions">
       ${visible ? `<button class="btn" id="focusCenter">Mostra nell'albero</button>` : ""}
       <button class="btn" id="focusFamily">Esplora la sua famiglia</button>
-      <button class="btn btn-primary" id="focusEdit">Modifica</button>
     </div>`;
     const body = openModal("Famiglia di " + fullName(p), html);
     body.querySelectorAll(".mini-person").forEach((row) => {
@@ -2861,7 +2928,6 @@
     const fc = body.querySelector("#focusCenter");
     if (fc) fc.addEventListener("click", () => { closeModal(); centerOnPerson(id); });
     body.querySelector("#focusFamily").addEventListener("click", () => { closeModal(); viewState.focusId = id; setViewMode("descendants"); });
-    body.querySelector("#focusEdit").addEventListener("click", () => { closeModal(); openEditor(id); });
   }
 
   // ============================================================ SCHEDA PERSONA (SOLA LETTURA)
@@ -3069,15 +3135,14 @@
     const inc = incompletePersons();
     html += `<div class="focus-sect"><h4>Schede da completare (${inc.length})</h4>` +
       (inc.length
-        ? inc.slice(0, 40).map((x) => miniPersonHtml(x.p, x.noName ? "senza nome" : "senza data di nascita").replace('class="mini-person"', 'class="mini-person" data-edit="1"')).join("") +
-          (inc.length > 40 ? `<p class="focus-none">…e altre ${inc.length - 40}.</p>` : "")
+        ? inc.map((x) => miniPersonHtml(x.p, x.noName ? "senza nome" : "senza data di nascita").replace('class="mini-person"', 'class="mini-person" data-edit="1"')).join("")
         : `<p class="focus-none">Tutte le schede hanno nome e data di nascita 🎉</p>`) +
       `</div>`;
     const body = openModal("Statistiche", html);
     body.querySelectorAll(".mini-person").forEach((row) => row.addEventListener("click", () => {
       closeModal();
       const id = row.dataset.id;
-      if (row.dataset.edit) { openEditor(id); return; } // schede da completare: apri direttamente la scheda
+      if (row.dataset.edit) { openDetail(id); return; } // schede da completare: scheda di lettura (modifica con la matita)
       if (lastLayout && lastLayout.pos[id]) centerOnPerson(id); else openFocus(id);
     }));
   }
@@ -3095,6 +3160,7 @@
       `<div class="focus-sect"><h4>Versioni salvate (backup automatico)</h4><div id="verList"><p class="focus-none">Caricamento…</p></div></div>`;
     const body = openModal("Cronologia modifiche", html);
     const ub = body.querySelector("#histUndo"); if (ub) ub.addEventListener("click", undoLastChange);
+    updateUndoState();
 
     // Elenco versioni caricato in modo asincrono da Firestore (sottocollezione versions).
     listRecentVersions().then((versions) => {
@@ -3397,6 +3463,7 @@
     if (moreToggle && moreMenu) {
       moreToggle.addEventListener("click", (e) => { e.stopPropagation(); moreMenu.classList.toggle("open"); });
       moreMenu.addEventListener("click", (e) => { if (e.target.closest("button, label")) moreMenu.classList.remove("open"); });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") moreMenu.classList.remove("open"); });
       document.addEventListener("click", (e) => {
         if (moreMenu.classList.contains("open") && !moreMenu.contains(e.target) && e.target !== moreToggle) moreMenu.classList.remove("open");
       });
@@ -3409,12 +3476,14 @@
     $("#editorClose").addEventListener("click", closeEditor);
     $("#overlay").addEventListener("click", closeEditor);
     $("#btnCancel").addEventListener("click", closeEditor);
-    // La matita è un pulsante (role=button): Invio/Spazio aprono la modifica.
+    // Matita e ℹ sono pulsanti (role=button): Invio/Spazio attivano la loro azione.
     cardsEl.addEventListener("keydown", (e) => {
-      const pen = e.target.closest && e.target.closest(".edit-pencil");
-      if (!pen) return;
-      const card = pen.closest(".card");
-      if ((e.key === "Enter" || e.key === " ") && card) { e.preventDefault(); e.stopPropagation(); openEditor(card.dataset.id); }
+      const btn = e.target.closest && e.target.closest(".edit-pencil, .info-card");
+      if (!btn || (e.key !== "Enter" && e.key !== " ")) return;
+      const card = btn.closest(".card");
+      if (!card) return;
+      e.preventDefault(); e.stopPropagation();
+      if (btn.classList.contains("edit-pencil")) openEditor(card.dataset.id); else openDetail(card.dataset.id);
     });
     $("#btnSave").addEventListener("click", () => saveCurrent(false));
     dateHelpersSync = [setupDateHelper("fBirth"), setupDateHelper("fDeath")];
@@ -3476,9 +3545,10 @@
     });
     $("#btnReset").addEventListener("click", () => {
       if (!ensureCanEdit()) return;
-      if (confirm("Cancellare tutto l'albero? Fai prima un Backup.")) {
-        state = { persons: [], families: [] }; seq = 1; save("Svuotato l'intero albero"); render();
-      }
+      const word = prompt("Questa operazione cancella TUTTO l'albero.\nFai prima un Backup.\n\nScrivi SVUOTA per confermare.");
+      if ((word || "").trim().toUpperCase() !== "SVUOTA") return;
+      if (!confirm("Conferma definitiva: cancellare tutte le persone e famiglie?")) return;
+      state = { persons: [], families: [] }; seq = 1; save("Svuotato l'intero albero"); render();
     });
 
     // Nuove funzioni
@@ -3501,6 +3571,7 @@
     $("#btnSelectAllVisible").addEventListener("click", selectAllVisible);
 
     // Modalità di visualizzazione + minimappa
+    updateUndoState();
     document.querySelectorAll("#viewModes .vm").forEach((b) => b.addEventListener("click", () => setViewMode(b.dataset.mode)));
     $("#focusLabel").addEventListener("click", () => { if (viewState.focusId) centerOnPerson(viewState.focusId, true); });
     const mm = $("#minimapCanvas");
@@ -3516,6 +3587,7 @@
       const MM_KEY = "albero-mm-collapsed";
       const applyMM = (collapsed) => {
         mmEl.classList.toggle("collapsed", collapsed);
+        document.body.classList.toggle("minimap-open", !collapsed);
         mmBtn.setAttribute("aria-expanded", String(!collapsed));
         const chev = mmBtn.querySelector(".mm-chev"); if (chev) chev.textContent = collapsed ? "▸" : "▾";
         if (!collapsed) drawMinimap();
@@ -3535,6 +3607,8 @@
       const setLegend = (collapsed) => {
         lg.classList.toggle("collapsed", collapsed);
         lgBtn.textContent = collapsed ? "Legenda ▾" : "Legenda ▴";
+        // Dopo il trascinamento, alla chiusura torna nella posizione iniziale.
+        if (collapsed) { lg.style.left = ""; lg.style.top = ""; lg.style.bottom = ""; }
       };
       // La legenda chiusa è un piccolo pulsante: la si può anche trascinare via
       // dalle carte, con un clic normale che invece apre/chiude la legenda.
@@ -3614,7 +3688,6 @@
     // Azioni della scheda: footer sempre visibile (non vengono tagliate dal contenuto).
     $("#detailCenter").addEventListener("click", () => { const id = detailId; if (!id) return; closeDetail(); centerOnPerson(id, true); });
     $("#detailExplore").addEventListener("click", () => { const id = detailId; if (!id) return; closeDetail(); viewState.focusId = id; setViewMode("descendants", true); });
-    $("#detailEdit").addEventListener("click", () => { const id = detailId; if (!id) return; closeDetail(); openEditor(id); });
     document.addEventListener("keydown", (e) => { const d = document.getElementById("detail"); if (e.key === "Escape" && d && !d.hidden) closeDetail(); });
     $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
     bindSearch();
@@ -3629,7 +3702,7 @@
       }
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !$("#editor").hidden) saveCurrent(false);
     });
-    window.addEventListener("resize", () => { fixViewportTop(); applyTransform(); });
+    window.addEventListener("resize", () => { fixViewportTop(); applyTransform(); updateViewChrome(); });
   }
 
   // ============================================================ AVVIO
