@@ -1591,6 +1591,80 @@
     body.querySelectorAll(".mini-person").forEach((row) => row.addEventListener("click", () => { closeModal(); openEditor(row.dataset.id); }));
   }
 
+  // ============================================================ CONTROLLI DI COERENZA
+  // Calcola un elenco di potenziali problemi nei dati. Solo informativo: non blocca mai
+  // il salvataggio.
+  function computeChecks() {
+    const out = [];
+    const add = (cat, text, ids) => out.push({ cat, text, ids: (ids || []).filter(Boolean) });
+    const thisYear = new Date().getFullYear();
+    for (const p of state.persons) {
+      const by = yearOf(p.birth), dy = yearOf(p.death);
+      if (!p.death && !p.deceased && by != null && thisYear - by > 105) {
+        add("Età", `Nato/a nel ${by}, risulta in vita ma avrebbe ${thisYear - by} anni: probabile decesso non registrato.`, [p.id]);
+      }
+      if (by != null && dy != null && dy < by) {
+        add("Date", `Morte (${dy}) prima della nascita (${by}).`, [p.id]);
+      }
+      const miss = [];
+      if (!String(p.first || "").trim()) miss.push("nome");
+      if (!String(p.last || "").trim()) miss.push("cognome");
+      if (miss.length) add("Nomi", `Manca ${miss.join(" e ")}.`, [p.id]);
+    }
+    for (const f of state.families) {
+      const parents = [f.husb, f.wife].map(findPerson).filter(Boolean);
+      for (const cid of f.children) {
+        const c = findPerson(cid); if (!c) continue;
+        const cy = yearOf(c.birth); if (cy == null) continue;
+        for (const par of parents) {
+          const py = yearOf(par.birth); if (py == null) continue;
+          if (py > cy) add("Genitori", `Genitore nato/a (${py}) dopo il figlio/a (${cy}).`, [par.id, c.id]);
+          else {
+            const at = cy - py;
+            if (at < 14) add("Genitori", `Genitore aveva ${at} anni alla nascita del figlio/a.`, [par.id, c.id]);
+            else if (at > 80) add("Genitori", `Genitore aveva ${at} anni alla nascita del figlio/a.`, [par.id, c.id]);
+          }
+        }
+      }
+      if (f.husb && f.wife && f.marriageDate) {
+        const my = yearOf(f.marriageDate);
+        if (my != null) {
+          for (const sid of [f.husb, f.wife]) {
+            const s = findPerson(sid); if (!s) continue;
+            const by = yearOf(s.birth);
+            if (by != null && my - by < 14) add("Matrimoni", `Matrimonio nel ${my} quando uno sposo aveva ${my - by} anni.`, [f.husb, f.wife]);
+            const dy = yearOf(s.death);
+            if (dy != null && my > dy) add("Matrimoni", `Matrimonio nel ${my} dopo la morte di uno sposo (${dy}).`, [f.husb, f.wife]);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function openChecks() {
+    const items = computeChecks();
+    const counts = {};
+    for (const it of items) counts[it.cat] = (counts[it.cat] || 0) + 1;
+    const catNames = ["Date", "Età", "Genitori", "Matrimoni", "Nomi"];
+    let html = `<p class="focus-none">${items.length} segnalazioni (solo informative: non bloccano il salvataggio). Clicca un nome per aprire la scheda.</p>`;
+    if (!items.length) html += `<p class="focus-none">Nessun problema rilevato 🎉</p>`;
+    for (const cat of catNames) {
+      const rows = items.filter((it) => it.cat === cat);
+      if (!rows.length) continue;
+      html += `<div class="focus-sect"><h4>${cat} (${counts[cat]})</h4>` +
+        rows.map((it) => `<div class="check-row"><div class="check-text">${escapeHtml(it.text)}</div><div class="check-people">${
+          it.ids.map((id) => { const pp = findPerson(id); return pp ? `<button class="btn btn-sm" data-id="${id}">${escapeHtml(fullName(pp))}</button>` : ""; }).join("")
+        }</div></div>`).join("") + `</div>`;
+    }
+    // Conteggio coppie senza data di matrimonio (solo informativo, senza link).
+    let noMarriage = 0;
+    for (const f of state.families) if (f.husb && f.wife && !String(f.marriageDate || "").trim()) noMarriage++;
+    html += `<div class="focus-sect"><h4>Altro</h4><div class="check-row"><div class="check-text">Coppie senza data di matrimonio: ${noMarriage}.</div><div class="check-people"></div></div></div>`;
+    const body = openModal("Controlli di coerenza", html);
+    body.querySelectorAll(".check-people button").forEach((btn) => btn.addEventListener("click", () => { closeModal(); openDetail(btn.dataset.id); }));
+  }
+
   function addChildTo(parentId) {
     if (!ensureCanEdit()) return;
     const parentName = fullName(findPerson(parentId) || {});
@@ -2728,6 +2802,7 @@
     $("#btnToVerify").addEventListener("click", openToVerify);
     $("#btnDupes").addEventListener("click", openDuplicatesPanel);
     $("#btnMerge").addEventListener("click", startMergeFlow);
+    $("#btnChecks").addEventListener("click", openChecks);
     $("#btnHistory").addEventListener("click", openHistory);
     $("#btnPng").addEventListener("click", () => exportPNG());
     $("#btnPrint").addEventListener("click", () => exportPNG(false, true));

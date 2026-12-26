@@ -33,6 +33,9 @@ push su GitHub.
 - **Unisci doppioni** (menu **⋯**): confronto campo per campo tra due schede e scelta dei valori
   da tenere; i collegamenti del doppione passano alla scheda mantenuta senza creare famiglie o
   figli duplicati. **⋯ → 🟰 Possibili doppioni** elenca le coppie con stesso nome e date simili.
+- **Controlli di coerenza** (menu **⋯ → ⚠️ Controlli**): elenca problemi nei dati (morte prima
+  della nascita, età anomale dei genitori, matrimoni sospetti, nomi mancanti) con link alle
+  schede. È solo informativo e non blocca mai il salvataggio.
 - **Importa GEDCOM**: carica un file `.ged` (formato standard di MyHeritage, Ancestry, ecc.).
 - **Esporta GEDCOM**: scarica l'albero in `.ged`, riapribile su altri programmi.
 - **Backup / Ripristina**: salva o ricarica una copia completa in `.json`.

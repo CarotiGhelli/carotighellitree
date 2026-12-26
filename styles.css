@@ -491,3 +491,8 @@ html, body {
 .merge-fam-row { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 4px 10px; padding: 4px 0; font-size: 13px; border-bottom: 1px dashed #e3e9ee; }
 .dupe-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px dashed #e3e9ee; font-size: 13px; }
 
+/* ---------- Controlli di coerenza ---------- */
+.check-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px dashed #e3e9ee; }
+.check-text { font-size: 13px; }
+.check-people { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
