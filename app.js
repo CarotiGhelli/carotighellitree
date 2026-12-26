@@ -365,17 +365,39 @@
   // Ripristina una versione salvata: sostituisce lo stato corrente con quello della
   // versione scelta e lo salva come NUOVA revisione (la versione originale resta intatta
   // nello storico, non viene toccata: si può sempre tornare indietro di nuovo).
+  // Applica una versione senza chiedere conferma (la conferma la gestisce il chiamante).
+  function applyVersion(v, label) {
+    state = { persons: deepClone(v.persons), families: deepClone(v.families) };
+    seq = typeof v.seq === "number" ? v.seq : seq;
+    ensurePersonSources();
+    save(label); render(); closeModal();
+  }
+
   function restoreVersion(v) {
     if (!ensureCanEdit()) return;
     const when = v.savedAt && v.savedAt.toDate ? v.savedAt.toDate() : null;
     const whenStr = when ? new Intl.DateTimeFormat("it-IT", { dateStyle: "short", timeStyle: "short" }).format(when) : "";
     if (!confirm(`Ripristinare l'albero allo stato salvato ${whenStr ? `il ${whenStr}` : ""} (${v.persons.length} persone)?\n\nLo stato attuale non andrà perso: diventerà a sua volta una versione recuperabile.`)) return;
-    state = { persons: deepClone(v.persons), families: deepClone(v.families) };
-    seq = typeof v.seq === "number" ? v.seq : seq;
-    ensurePersonSources();
-    save(`Ripristino alla versione del ${whenStr || v.id}`);
-    render();
-    closeModal();
+    applyVersion(v, `Ripristino alla versione del ${whenStr || v.id}`);
+  }
+
+  // Annulla l'ultima modifica ripristinando lo stato precedente (la versione salvata
+  // immediatamente prima dell'ultima). Lo stato attuale resta recuperabile come versione.
+  function undoLastChange() {
+    if (!ensureCanEdit()) return;
+    listRecentVersions().then((versions) => {
+      if (!versions || versions.length < 2) {
+        alert("Non c'è una modifica precedente da annullare (lo storico delle versioni è ancora breve).");
+        return;
+      }
+      const last = versions[0], prev = versions[1];
+      const fmt = new Intl.DateTimeFormat("it-IT", { dateStyle: "short", timeStyle: "short" });
+      const when = prev.savedAt && prev.savedAt.toDate ? fmt.format(prev.savedAt.toDate()) : "—";
+      const what = last.what || "ultima modifica";
+      if (!confirm(`Annullare l'ultima modifica?\n\nUltima modifica: ${what}\nSi tornerà allo stato precedente (versione del ${when}, ${(prev.persons || []).length} persone).\n\nLo stato attuale resterà recuperabile come versione.`)) return;
+      closeModal();
+      applyVersion(prev, `Annullata l'ultima modifica (${what})`);
+    });
   }
 
   let seededOnce = false;
@@ -1665,6 +1687,119 @@
     body.querySelectorAll(".check-people button").forEach((btn) => btn.addEventListener("click", () => { closeModal(); openDetail(btn.dataset.id); }));
   }
 
+  // ============================================================ CALCOLATORE DI PARENTELA
+  // Distanze di tutti gli antenati di una persona (BFS verso l'alto, percorsi più brevi).
+  function ancestorMap(id) {
+    const g = buildGraph();
+    const res = {}; const seen = new Set([id]);
+    const q = [{ id, dist: 0, path: [id] }];
+    while (q.length) {
+      const cur = q.shift();
+      for (const par of (g.parent[cur.id] || [])) {
+        if (seen.has(par)) continue;
+        seen.add(par);
+        const path = cur.path.concat(par);
+        res[par] = { dist: cur.dist + 1, path };
+        q.push({ id: par, dist: cur.dist + 1, path });
+      }
+    }
+    return res;
+  }
+  function gLabel(sex, m, f, n) { return sex === "F" ? f : sex === "M" ? m : n; }
+  function ancestorTerm(d, sex) {
+    if (d === 1) return gLabel(sex, "padre", "madre", "genitore");
+    if (d === 2) return gLabel(sex, "nonno", "nonna", "nonno/a");
+    if (d === 3) return gLabel(sex, "bisnonno", "bisnonna", "bisnonno/a");
+    if (d === 4) return gLabel(sex, "trisavolo", "trisavola", "trisavolo/a");
+    return `antenato di ${d} generazioni`;
+  }
+  function uncleTerm(d, sex) {
+    const base = gLabel(sex, "zio", "zia", "zio/zia");
+    if (d === 2) return base;
+    if (d === 3) return gLabel(sex, "prozio", "prozia", "prozio/a");
+    return `${base} di ${d - 1}° grado`;
+  }
+  const ORDINALS = ["", "primo", "secondo", "terzo", "quarto", "quinto", "sesto", "settimo"];
+  function cousinTerm(degree, removed) {
+    const ord = degree < ORDINALS.length ? ORDINALS[degree] : `${degree}°`;
+    let s = `cugini di ${ord} grado`;
+    if (removed > 0) s += ` (${removed === 1 ? "una" : removed} generazion${removed === 1 ? "e" : "i"} di differenza)`;
+    return s;
+  }
+
+  function computeKinship(aId, bId) {
+    if (aId === bId) return { label: "È la stessa persona.", chain: null };
+    const a = findPerson(aId), b = findPerson(bId);
+    if (!a || !b) return { label: "Persona non trovata.", chain: null };
+    const ancA = ancestorMap(aId), ancB = ancestorMap(bId);
+    // A antenato di B / B antenato di A
+    if (ancB[aId]) { const d = ancB[aId].dist; return { label: `${fullName(a)} è ${ancestorTerm(d, a.sex)} di ${fullName(b)}.`, chain: ancB[aId].path }; }
+    if (ancA[bId]) { const d = ancA[bId].dist; return { label: `${fullName(b)} è ${ancestorTerm(d, b.sex)} di ${fullName(a)}.`, chain: ancA[bId].path }; }
+    // Antenato comune più vicino (minimizza la distanza totale = percorso più breve)
+    let best = null;
+    for (const cid in ancA) if (ancB[cid]) {
+      const da = ancA[cid].dist, db = ancB[cid].dist;
+      const score = da + db;
+      if (!best || score < best.score || (score === best.score && Math.abs(da - db) < Math.abs(best.da - best.db))) best = { cid, da, db, score };
+    }
+    if (!best) return affinity(aId, bId);
+    const { da, db } = best;
+    const pathA = ancA[best.cid].path, pathB = ancB[best.cid].path;
+    const chain = pathA.concat(pathB.slice().reverse().slice(1)); // a -> comune -> b
+    // Linea paterna/materna rispetto ad A (primo passo del percorso verso l'antenato comune)
+    let side = "";
+    if (pathA.length > 1) { const p1 = findPerson(pathA[1]); if (p1) side = p1.sex === "F" ? " (linea materna)" : p1.sex === "M" ? " (linea paterna)" : ""; }
+    let label;
+    if (da === 1 && db === 1) {
+      const pa = new Set(buildGraph().parent[aId]); const pb = buildGraph().parent[bId];
+      const same = pb.length > 0 && pb.every((p) => pa.has(p)) && pa.size === new Set(pb).size;
+      label = same
+        ? `${fullName(a)} e ${fullName(b)} sono fratelli/sorelle.`
+        : `${fullName(a)} e ${fullName(b)} sono fratellastri/mezzi fratelli.`;
+    } else if (da === 1 && db >= 2) {
+      label = `${fullName(a)} è ${uncleTerm(db, a.sex)} di ${fullName(b)}${side}.`;
+    } else if (db === 1 && da >= 2) {
+      label = `${fullName(b)} è ${uncleTerm(da, b.sex)} di ${fullName(a)}.`;
+    } else if (da >= 2 && db >= 2) {
+      label = `${fullName(a)} e ${fullName(b)} sono ${cousinTerm(Math.min(da, db) - 1, Math.abs(da - db))}${side}.`;
+    } else {
+      label = `${fullName(a)} e ${fullName(b)} sono parenti (antenato comune: ${fullName(findPerson(best.cid) || {})}).`;
+    }
+    return { label, chain, commonId: best.cid };
+  }
+
+  // Parentela per solo matrimonio (affinità), casi comuni.
+  function affinity(aId, bId) {
+    const a = findPerson(aId), b = findPerson(bId);
+    const g = buildGraph();
+    if (familiesAsSpouse(aId).some((f) => partnerOf(f.id, aId) === bId)) return { label: `${fullName(a)} e ${fullName(b)} sono coniugi.`, chain: [aId, bId] };
+    const bSpouses = familiesAsSpouse(bId).map((f) => partnerOf(f.id, bId)).filter(Boolean);
+    for (const sp of bSpouses) if ((g.parent[sp] || []).includes(aId)) return { label: `${fullName(a)} è suocero/a di ${fullName(b)}.`, chain: [aId, sp, bId] };
+    for (const c of (g.child[bId] || [])) if (familiesAsSpouse(c).some((f) => partnerOf(f.id, c) === aId)) return { label: `${fullName(a)} è genero/nuora di ${fullName(b)}.`, chain: [aId, c, bId] };
+    for (const f of state.families) if (f.children.includes(bId)) {
+      for (const sib of f.children) if (sib !== bId && familiesAsSpouse(sib).some((x) => partnerOf(x.id, sib) === aId)) return { label: `${fullName(a)} è cognato/a di ${fullName(b)}.`, chain: [aId, sib, bId] };
+    }
+    return { label: `Nessuna parentela trovata tra ${fullName(a)} e ${fullName(b)}.`, chain: null };
+  }
+
+  function showKinship(aId, bId) {
+    const r = computeKinship(aId, bId);
+    let html = `<p class="kin-result">${escapeHtml(r.label)}</p>`;
+    if (r.chain && r.chain.length > 1) {
+      html += `<div class="focus-sect"><h4>Catena di collegamento</h4><div class="kin-chain">${
+        r.chain.map((id) => { const pp = findPerson(id); return pp ? `<button class="btn btn-sm" data-id="${id}">${escapeHtml(fullName(pp))}</button>` : ""; }).join("<span class=\"kin-arrow\">→</span>")
+      }</div></div>`;
+    }
+    const body = openModal("Grado di parentela", html);
+    body.querySelectorAll(".kin-chain button").forEach((btn) => btn.addEventListener("click", () => { closeModal(); openDetail(btn.dataset.id); }));
+  }
+
+  function openKinship() {
+    openPersonPicker({ title: "Parentela: scegli la prima persona", onPick: (id1) => {
+      openPersonPicker({ title: "Parentela: scegli la seconda persona", excludeIds: [id1], onPick: (id2) => showKinship(id1, id2) });
+    } });
+  }
+
   function addChildTo(parentId) {
     if (!ensureCanEdit()) return;
     const parentName = fullName(findPerson(parentId) || {});
@@ -2416,14 +2551,17 @@
 
   // ============================================================ CRONOLOGIA MODIFICHE
   function openHistory() {
+    if (!ensureCanEdit()) return;
     const fmt = new Intl.DateTimeFormat("it-IT", { dateStyle: "short", timeStyle: "short" });
     const rows = historyLog.slice().reverse();
     const histHtml = rows.length
       ? rows.map((h) => `<div class="hist-row"><span class="hist-when">${fmt.format(new Date(h.t))}</span><span class="hist-who">${escapeHtml(h.who || "?")}</span><span class="hist-what">${escapeHtml(h.a || "")}</span></div>`).join("")
       : `<p class="focus-none">Nessuna modifica registrata finora. Da adesso ogni modifica verrà annotata qui, con nome e data.</p>`;
-    const html = `<div class="focus-sect"><h4>Ultime modifiche</h4>${histHtml}</div>` +
+    const html = `<div class="focus-actions" style="justify-content:flex-start;margin-bottom:8px"><button class="btn btn-primary" id="histUndo">↩️ Annulla ultima modifica</button></div>` +
+      `<div class="focus-sect"><h4>Ultime modifiche</h4>${histHtml}</div>` +
       `<div class="focus-sect"><h4>Versioni salvate (backup automatico)</h4><div id="verList"><p class="focus-none">Caricamento…</p></div></div>`;
-    openModal("Cronologia modifiche", html);
+    const body = openModal("Cronologia modifiche", html);
+    const ub = body.querySelector("#histUndo"); if (ub) ub.addEventListener("click", undoLastChange);
 
     // Elenco versioni caricato in modo asincrono da Firestore (sottocollezione versions).
     listRecentVersions().then((versions) => {
@@ -2803,10 +2941,12 @@
     $("#btnDupes").addEventListener("click", openDuplicatesPanel);
     $("#btnMerge").addEventListener("click", startMergeFlow);
     $("#btnChecks").addEventListener("click", openChecks);
+    $("#btnUndo").addEventListener("click", undoLastChange);
     $("#btnHistory").addEventListener("click", openHistory);
     $("#btnPng").addEventListener("click", () => exportPNG());
     $("#btnPrint").addEventListener("click", () => exportPNG(false, true));
     $("#btnPath").addEventListener("click", () => { if (pathMode) exitPathMode(); else enterPathMode(); });
+    $("#btnKin").addEventListener("click", openKinship);
     $("#btnSelect").addEventListener("click", () => { if (selectMode) exitSelectMode(); else enterSelectMode(); });
     $("#btnSelectCancel").addEventListener("click", exitSelectMode);
     $("#btnSelectDelete").addEventListener("click", deleteSelected);

@@ -36,6 +36,12 @@ push su GitHub.
 - **Controlli di coerenza** (menu **⋯ → ⚠️ Controlli**): elenca problemi nei dati (morte prima
   della nascita, età anomale dei genitori, matrimoni sospetti, nomi mancanti) con link alle
   schede. È solo informativo e non blocca mai il salvataggio.
+- **Cronologia e Annulla** (menu **⋯ → 🕐 Cronologia**, riservato agli autorizzati): elenco
+  delle modifiche (data, autore, descrizione) e delle versioni salvate; pulsante **↩️ Annulla
+  ultima modifica** che ripristina lo stato precedente (lo stato attuale resta recuperabile).
+- **Calcolatore di parentela** (menu **⋯ → 🧮 Parentela**): scegli due persone e ottieni il grado
+  di parentela in italiano (genitore, nonno, zio, cugino di 1°/2° grado, ecc.), con linea
+  paterna/materna e la catena di collegamento; gestisce affinità (coniugi, suoceri, cognati).
 - **Importa GEDCOM**: carica un file `.ged` (formato standard di MyHeritage, Ancestry, ecc.).
 - **Esporta GEDCOM**: scarica l'albero in `.ged`, riapribile su altri programmi.
 - **Backup / Ripristina**: salva o ricarica una copia completa in `.json`.

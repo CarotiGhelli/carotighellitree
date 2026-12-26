@@ -496,3 +496,8 @@ html, body {
 .check-text { font-size: 13px; }
 .check-people { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
+/* ---------- Calcolatore di parentela ---------- */
+.kin-result { font-size: 15px; font-weight: 700; margin: 4px 0 12px; }
+.kin-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kin-arrow { color: var(--muted); }
+
