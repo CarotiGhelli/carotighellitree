@@ -321,7 +321,7 @@
   // trees/main/versions/{rev}. Si tengono solo le ultime MAX_VERSIONS, per non far
   // crescere il database all'infinito. Serve per recuperare dati persi (bug, errori,
   // "Svuota" per sbaglio) anche senza un backup JSON manuale.
-  const MAX_VERSIONS = 20;
+  const MAX_VERSIONS = 50;
   function versionsCollection() { return window.db.collection("trees").doc(TREE_DOC_ID).collection("versions"); }
 
   function saveVersionSnapshot(rev, snapshot, who, what) {
@@ -1842,18 +1842,77 @@
     const top = (o) => Object.entries(o).sort((a, b2) => b2[1] - a[1]).slice(0, 20);
     return { births: top(b), deaths: top(d) };
   }
+  // Geocodifica (Photon, basata su OpenStreetMap) con cache in localStorage.
+  // Invia SOLO il nome del luogo, mai i nomi delle persone.
+  const GEO_KEY = "albero-geo-v1";
+  function loadGeoCache() { try { return JSON.parse(localStorage.getItem(GEO_KEY) || "{}"); } catch (_) { return {}; } }
+  function saveGeoCache(c) { try { localStorage.setItem(GEO_KEY, JSON.stringify(c)); } catch (_) {} }
+  function geocodePlace(name) {
+    return new Promise((resolve) => {
+      const cache = loadGeoCache();
+      if (Object.prototype.hasOwnProperty.call(cache, name)) { resolve(cache[name]); return; }
+      const url = "https://photon.komoot.io/api/?limit=1&lang=it&q=" + encodeURIComponent(name);
+      fetch(url).then((r) => r.json()).then((j) => {
+        let res = null;
+        if (j && j.features && j.features.length) { const c = j.features[0].geometry.coordinates; res = { lat: c[1], lon: c[0] }; }
+        cache[name] = res; saveGeoCache(cache); resolve(res);
+      }).catch(() => resolve(null)); // fallimento di rete: non memorizzare, riprova dopo
+    });
+  }
+  let geoMapInstance = null;
+  function initGeoMap() {
+    const el = document.getElementById("geoMap");
+    if (!el) return;
+    el.style.display = "block";
+    if (!window.L) { el.innerHTML = `<p class="focus-none" style="padding:10px">Mappa non disponibile (libreria Leaflet non caricata). Controlla la connessione.</p>`; return; }
+    const map = L.map(el, { scrollWheelZoom: false }).setView([42.5, 12.5], 5);
+    geoMapInstance = map;
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(map);
+    setTimeout(() => map.invalidateSize(), 120);
+    const births = {}, deaths = {};
+    for (const p of state.persons) {
+      const bp = (p.birthPlace || "").trim(); if (bp) births[bp] = (births[bp] || 0) + 1;
+      const dp = (p.deathPlace || "").trim(); if (dp) deaths[dp] = (deaths[dp] || 0) + 1;
+    }
+    const places = [...new Set([...Object.keys(births), ...Object.keys(deaths)])].slice(0, 60);
+    const bounds = [];
+    let i = 0;
+    const step = () => {
+      if (i >= places.length) { if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 10 }); return; }
+      const name = places[i++];
+      geocodePlace(name).then((res) => {
+        if (res && isFinite(res.lat) && isFinite(res.lon)) {
+          const pos = [res.lat, res.lon]; bounds.push(pos);
+          const b = births[name] || 0, d = deaths[name] || 0;
+          const col = b ? "#36a9d6" : "#9aa7b2";
+          L.circleMarker(pos, { radius: 4 + Math.min(8, Math.max(b, d)), color: col, fillColor: col, fillOpacity: 0.6, weight: 1 })
+            .addTo(map).bindPopup(`${escapeHtml(name)}<br>Nascite: ${b} · Decessi: ${d}`);
+        }
+        setTimeout(step, 350);
+      });
+    };
+    step();
+  }
+
   function openPlacesTimeline() {
+    geoMapInstance = null; // il contenitore viene ricreato ad ogni apertura
     const tl = computeTimeline(), pl = computePlaces();
     const list = (arr) => arr.length
       ? arr.map(([name, n]) => `<div class="stats-row"><span>${escapeHtml(name)}</span><b>${n}</b></div>`).join("")
       : `<p class="focus-none">Nessun luogo registrato.</p>`;
-    const html = `<div class="focus-sect"><h4>Linea del tempo (nascite e decessi per decennio)</h4>
+    const html = `<div class="focus-sect"><h4>Mappa (luoghi di nascita e morte)</h4>
+        <button class="btn btn-sm" id="geoLoad">🌍 Mostra mappa</button>
+        <p class="focus-none" style="margin-top:6px">La mappa si carica solo su richiesta; usa OpenStreetMap + geocodifica Photon (vengono inviati solo i nomi dei luoghi, mai i nomi delle persone). I luoghi non trovati vengono omessi.</p>
+        <div id="geoMap" class="geo-map" style="display:none"></div>
+      </div>
+      <div class="focus-sect"><h4>Linea del tempo (nascite e decessi per decennio)</h4>
         <div class="tl-legend"><span class="tl-dot natal"></span> nascite <span class="tl-dot mort"></span> decessi</div>
         ${timelineSvg(tl)}</div>
       <div class="focus-sect"><h4>Luoghi di nascita (per frequenza)</h4>${list(pl.births)}</div>
-      <div class="focus-sect"><h4>Luoghi di morte (per frequenza)</h4>${list(pl.deaths)}</div>
-      <p class="focus-none">Per non inviare i nomi dei luoghi a servizi esterni, qui non c'è una mappa geografica interattiva: mostra i luoghi per frequenza e la linea del tempo.</p>`;
-    openModal("Luoghi e linea del tempo", html);
+      <div class="focus-sect"><h4>Luoghi di morte (per frequenza)</h4>${list(pl.deaths)}</div>`;
+    const body = openModal("Mappa, luoghi e linea del tempo", html);
+    const gb = body.querySelector("#geoLoad");
+    if (gb) gb.addEventListener("click", () => { gb.disabled = true; gb.textContent = "Caricamento mappa…"; initGeoMap(); });
   }
 
   function addChildTo(parentId) {

@@ -506,4 +506,6 @@ html, body {
 .tl-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 4px; }
 .tl-dot.natal { background: #36a9d6; }
 .tl-dot.mort { background: #9aa7b2; }
+.geo-map { height: 320px; width: 100%; border-radius: 8px; overflow: hidden; margin-top: 8px; }
+.leaflet-container { font: inherit; }
 
