@@ -115,14 +115,29 @@
         const children = rec.children
           .filter((c) => c.tag === "CHIL")
           .map((c) => c.value.replace(/@/g, "").trim());
+        // Tipo e stato dell'unione (estensioni GEDCOM + eventi standard):
+        //   MARR = matrimonio · ENGA = fidanzamento · _COHAB = convivenza
+        //   DIV = conclusa · _UTYPE/_USTAT = valori espliciti (round-trip esatto)
         const marr = parseEvent(rec, "MARR");
+        const enga = parseEvent(rec, "ENGA");
+        const cohab = !!child(rec, "_COHAB");
+        const divor = !!child(rec, "DIV") || !!child(rec, "DIVF");
+        const rawType = childVal(rec, "_UTYPE").toLowerCase();
+        const rawStatus = childVal(rec, "_USTAT").toLowerCase();
+        let type = ["matrimonio", "fidanzamento", "convivenza", "ex"].includes(rawType) ? rawType
+          : (enga.date || enga.place || child(rec, "ENGA")) ? "fidanzamento"
+          : cohab ? "convivenza"
+          : divor ? "ex" : "matrimonio";
+        const status = (rawStatus === "ex" || divor || type === "ex") ? "ex" : "attuale";
         families.push({
           id: (rec.xref || "").replace(/@/g, "") || ("F" + (families.length + 1)),
           husb: husb || null,
           wife: wife || null,
           children,
-          marriageDate: marr.date,
-          marriagePlace: marr.place,
+          marriageDate: type === "fidanzamento" ? enga.date : marr.date,
+          marriagePlace: type === "fidanzamento" ? enga.place : marr.place,
+          type,
+          status,
         });
       }
     }
@@ -172,15 +187,25 @@
       }
     }
 
+    // Una FAM per OGNI unione (una persona può comparire in più FAM).
     for (const f of data.families) {
       out.push(`0 @${f.id}@ FAM`);
       if (f.husb) out.push(`1 HUSB @${f.husb}@`);
       if (f.wife) out.push(`1 WIFE @${f.wife}@`);
-      if (f.marriageDate || f.marriagePlace) {
-        out.push("1 MARR");
+      const hasDate = !!(f.marriageDate || f.marriagePlace);
+      const pushEvent = (tag) => {
+        out.push(`1 ${tag}`);
         if (f.marriageDate) out.push(`2 DATE ${esc(f.marriageDate)}`);
         if (f.marriagePlace) out.push(`2 PLAC ${esc(f.marriagePlace)}`);
-      }
+      };
+      const type = ["matrimonio", "fidanzamento", "convivenza", "ex"].includes(f.type) ? f.type : "matrimonio";
+      const status = (f.status === "ex" || type === "ex") ? "ex" : "attuale";
+      if (type === "fidanzamento") { if (hasDate) pushEvent("ENGA"); }
+      else if (type === "convivenza") { out.push("1 _COHAB Y"); if (hasDate) pushEvent("MARR"); }
+      else { if (hasDate) pushEvent("MARR"); }
+      if (status === "ex" && (type === "matrimonio" || type === "ex")) out.push("1 DIV Y");
+      if (type !== "matrimonio") out.push(`1 _UTYPE ${type}`);
+      if (status !== "attuale") out.push("1 _USTAT ex");
       for (const c of f.children) out.push(`1 CHIL @${c}@`);
     }
 

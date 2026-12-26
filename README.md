@@ -49,6 +49,15 @@ push su GitHub.
 - **Importa GEDCOM**: carica un file `.ged` (formato standard di MyHeritage, Ancestry, ecc.).
 - **Esporta GEDCOM**: scarica l'albero in `.ged`, riapribile su altri programmi.
 - **Backup / Ripristina**: salva o ricarica una copia completa in `.json`.
+- **Più unioni (più coniugi/partner)**: una persona può avere più unioni, ognuna con i suoi
+figli. Dalla **scheda persona** (utente autorizzato) c'è **＋ Aggiungi partner**: si sceglie il
+**tipo** (matrimonio, fidanzamento, convivenza, ex coniuge) e lo **stato** (attuale / conclusa),
+poi se **creare una scheda nuova** o **collegare una persona esistente**. Nasce sempre una
+**nuova unione separata**: i figli delle unioni già esistenti **non si spostano**. Tipo e stato
+si cambiano in ogni momento dal modulo di modifica (riga dell'unione). Nella scheda persona
+compaiono come "Unione con … · tipo · stato" con i figli di quella singola unione. Nell'albero
+si vedono tutte le unioni: una coppia senza figli è un semplice collegamento di coppia, senza
+barra dei figli. Nell'export GEDCOM ogni unione è una famiglia **FAM**.
 - **Zoom** `+ / − / ⤢` (adatta), **trascina** per spostare, **rotellina** per zoomare.
 - **Punto di partenza**: l'albero si apre sulla **famiglia di Giovanni Caroti**. Se ti perdi
 girando per l'albero, il pulsante **🏠** in alto a sinistra (oppure **◎** in basso a destra)
@@ -93,5 +102,7 @@ funziona comunque, semplicemente senza le foto.
 - Carte **azzurre = maschi**, **rosa = femmine**; il puntino verde indica chi è in vita.
 - I "suoceri/nonni acquisiti" (chi si è sposato nella famiglia) vengono mostrati sopra il
   rispettivo discendente.
-- Limite attuale: nell'albero viene mostrata la **prima** unione di ciascuna persona
-  (i matrimoni successivi restano nei dati ma non vengono disegnati). Si può estendere.
+- Una persona con **più unioni** compare con i partner affiancati (es. coniuge1 — persona —
+  coniuge2); i figli di ciascuna unione scendono **solo** dalla coppia giusta, e un'unione
+  senza figli resta un collegamento fra i due partner senza barra dei figli.
+  (Le unioni successive non vengono attaccate a una coppia diversa da quella che li ha avuti.)

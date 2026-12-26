@@ -85,6 +85,23 @@
   function familiesAsSpouse(id) { return state.families.filter((f) => f.husb === id || f.wife === id); }
   function familyAsChild(id) { return state.families.find((f) => f.children.includes(id)); }
   function partnerOf(famId, pid) { const f = findFamily(famId); return f ? (f.husb === pid ? f.wife : f.husb) : null; }
+
+  // ---- UNIONI -------------------------------------------------------------
+  // Ogni famiglia è UNA unione fra due persone (con i SUOI figli): una persona può
+  // quindi avere più unioni (matrimonio, fidanzamento, convivenza, ex coniuge).
+  // Retro-compatibilità: i dati vecchi non hanno `type`/`status` → matrimonio attuale.
+  const UNION_TYPES = { matrimonio: "Matrimonio", fidanzamento: "Fidanzamento", convivenza: "Convivenza", ex: "Ex coniuge" };
+  function unionType(f) { return f && UNION_TYPES[f.type] ? f.type : "matrimonio"; }
+  function unionStatus(f) { return (f && f.status === "ex") || unionType(f) === "ex" ? "ex" : "attuale"; }
+  function unionTypeLabel(f) { return UNION_TYPES[unionType(f)]; }
+  // Etichetta breve usata nei pannelli, es. "Fidanzamento · attuale", "Matrimonio · ex".
+  function unionShort(f) { return `${unionTypeLabel(f)} · ${unionStatus(f) === "ex" ? "ex" : "attuale"}`; }
+  // Crea una nuova unione vuota (senza partner né figli) e la aggiunge allo stato.
+  function newUnion(type, status) {
+    const f = { id: newId("F"), husb: null, wife: null, children: [], marriageDate: "", marriagePlace: "", type: type || "matrimonio", status: status || "attuale" };
+    state.families.push(f);
+    return f;
+  }
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
@@ -1931,7 +1948,12 @@
   function formatMarriage(f) {
     const d = (f.marriageDate || "").trim(), pl = (f.marriagePlace || "").trim();
     if (!d && !pl) return "";
-    return `💍 ${d}${d && pl ? " · " : ""}${pl}`;
+    const icon = { matrimonio: "💍", fidanzamento: "💕", convivenza: "🏠", ex: "↩️" }[unionType(f)] || "💍";
+    return `${icon} ${d}${d && pl ? " · " : ""}${pl}`;
+  }
+  // Data/luogo dell'unione: etichetta giusta per il tipo scelto.
+  function unionDateLabel(f) {
+    return unionType(f) === "fidanzamento" ? "fidanzamento" : unionType(f) === "convivenza" ? "convivenza" : "matrimonio";
   }
 
   function renderRelations(p) {
@@ -1954,19 +1976,40 @@
       const marr = formatMarriage(f);
       const top = document.createElement("div"); top.className = "rel-item-top";
       const nameSpan = document.createElement("span");
-      nameSpan.innerHTML = `<strong>${escapeHtml(fullName(other || {}))}</strong> <span class="rel-kind">coniuge</span>`;
+      nameSpan.innerHTML = `<strong>${escapeHtml(fullName(other || {}))}</strong> <span class="rel-kind">${escapeHtml(unionShort(f))}</span>`;
       if (other) { nameSpan.style.cursor = "pointer"; nameSpan.addEventListener("click", () => { saveCurrent(true); openEditor(other.id); }); }
       const btnGroup = document.createElement("span");
-      const marrBtn = document.createElement("button"); marrBtn.className = "rel-link-btn"; marrBtn.textContent = marr ? "✎ matrimonio" : "+ matrimonio";
+      const marrBtn = document.createElement("button"); marrBtn.className = "rel-link-btn";
+      marrBtn.textContent = marr ? "✎ data" : "+ data";
       const unlinkBtn = document.createElement("button"); unlinkBtn.textContent = "Scollega";
       unlinkBtn.addEventListener("click", () => { unlinkSpouse(f.id, p.id); openEditor(p.id); });
       btnGroup.appendChild(marrBtn); btnGroup.appendChild(unlinkBtn);
       top.appendChild(nameSpan); top.appendChild(btnGroup);
       row.appendChild(top);
+
+      // Tipo e stato dell'unione (modificabili subito, salvati all'istante).
+      const meta = document.createElement("div"); meta.className = "rel-union-meta";
+      const selType = document.createElement("select");
+      for (const k of Object.keys(UNION_TYPES)) { const o = document.createElement("option"); o.value = k; o.textContent = UNION_TYPES[k]; o.selected = unionType(f) === k; selType.appendChild(o); }
+      const selStatus = document.createElement("select");
+      for (const [k, lbl] of [["attuale", "Attuale"], ["ex", "Conclusa (ex)"]]) { const o = document.createElement("option"); o.value = k; o.textContent = lbl; o.selected = unionStatus(f) === k; selStatus.appendChild(o); }
+      selStatus.disabled = unionType(f) === "ex";
+      const applyUnion = () => {
+        if (!ensureCanEdit()) return;
+        f.type = selType.value;
+        f.status = selType.value === "ex" ? "ex" : selStatus.value;
+        save(`Unione ${unionShort(f)}: ${fullName(p)} e ${fullName(other || {})}`);
+        renderRelations(p); render();
+      };
+      selType.addEventListener("change", applyUnion);
+      selStatus.addEventListener("change", applyUnion);
+      meta.appendChild(selType); meta.appendChild(selStatus);
+      row.appendChild(meta);
+
       if (marr) { const info = document.createElement("div"); info.className = "rel-marriage"; info.textContent = marr; row.appendChild(info); }
       const editBox = document.createElement("div"); editBox.className = "rel-marriage-edit"; editBox.hidden = true;
       editBox.innerHTML = `
-        <input type="text" class="mDate" placeholder="Data matrimonio (es. 12 GIU 1980)" value="${escapeHtml(f.marriageDate || "")}" />
+        <input type="text" class="mDate" placeholder="Data del ${escapeHtml(unionDateLabel(f))} (es. 12 GIU 1980)" value="${escapeHtml(f.marriageDate || "")}" />
         <input type="text" class="mPlace" placeholder="Luogo" value="${escapeHtml(f.marriagePlace || "")}" />
         <button class="btn btn-sm mSave" type="button">Salva</button>
       `;
@@ -1976,8 +2019,8 @@
         if (!ensureCanEdit()) return;
         f.marriageDate = editBox.querySelector(".mDate").value.trim();
         f.marriagePlace = editBox.querySelector(".mPlace").value.trim();
-        save(`Aggiornato matrimonio: ${fullName(p)} e ${fullName(other || {})}`);
-        renderRelations(p);
+        save(`Aggiornata data/luogo (${unionDateLabel(f)}): ${fullName(p)} e ${fullName(other || {})}`);
+        renderRelations(p); render();
       });
       list.appendChild(row);
     };
@@ -2099,7 +2142,9 @@
           }
         }
       }
-      if (f.husb && f.wife && f.marriageDate) {
+      // Solo le unioni di tipo matrimonio (fidanzamenti/convivenze non seguono le
+      // regole del matrimonio e genererebbero falsi allarmi).
+      if (f.husb && f.wife && f.marriageDate && unionType(f) !== "fidanzamento" && unionType(f) !== "convivenza") {
         const my = yearOf(f.marriageDate);
         if (my != null) {
           for (const sid of [f.husb, f.wife]) {
@@ -2132,8 +2177,11 @@
     }
     // Conteggio coppie senza data di matrimonio (solo informativo, senza link).
     let noMarriage = 0;
-    for (const f of state.families) if (f.husb && f.wife && !String(f.marriageDate || "").trim()) noMarriage++;
-    html += `<div class="focus-sect"><h4>Altro</h4><div class="check-row"><div class="check-text">Coppie senza data di matrimonio: ${noMarriage}.</div><div class="check-people"></div></div></div>`;
+    for (const f of state.families) if (f.husb && f.wife && unionType(f) === "matrimonio" && !String(f.marriageDate || "").trim()) noMarriage++;
+    const nUnions = state.families.filter((f) => f.husb || f.wife).length;
+    const nMulti = state.persons.filter((p) => familiesAsSpouse(p.id).length > 1).length;
+    html += `<div class="focus-sect"><h4>Altro</h4><div class="check-row"><div class="check-text">Coppie senza data di matrimonio: ${noMarriage}.</div><div class="check-people"></div></div>` +
+      `<div class="check-row"><div class="check-text">Unioni registrate: ${nUnions} · persone con più di un'unione: ${nMulti}.</div><div class="check-people"></div></div></div>`;
     const body = openModal("Controlli di coerenza", html);
     body.querySelectorAll(".check-people button").forEach((btn) => btn.addEventListener("click", () => { closeModal(); openDetail(btn.dataset.id); }));
   }
@@ -2366,30 +2414,44 @@
     if (gb) gb.addEventListener("click", () => { gb.disabled = true; gb.textContent = "Caricamento mappa…"; initGeoMap(); });
   }
 
-  function addChildTo(parentId) {
-    if (!ensureCanEdit()) return;
-    const parentName = fullName(findPerson(parentId) || {});
-    let fam = familiesAsSpouse(parentId)[0];
-    if (!fam) {
-      fam = { id: newId("F"), husb: null, wife: null, children: [] };
-      const parent = findPerson(parentId);
-      if (parent && parent.sex === "F") fam.wife = parentId; else fam.husb = parentId;
-      state.families.push(fam);
-    }
-    const child = createPerson({ last: (findPerson(parentId) || {}).last || "" });
-    fam.children.push(child.id); save(`Aggiunto/a figlio/a a ${parentName}`); render(); openEditor(child.id);
+  // Unione a cui aggiungere un figlio: se la persona ha PIÙ unioni si chiede quale
+  // (i figli restano legati solo a quella coppia), altrimenti si usa l'unica esistente.
+  function pickUnionForChild(parentId, onPick) {
+    const unions = familiesAsSpouse(parentId);
+    if (!unions.length) { onPick(null); return; }
+    if (unions.length === 1) { onPick(unions[0].id); return; }
+    openUnionChoice(parentId, onPick);
   }
 
-  function addPartner(personId) {
+  function addChildTo(parentId, famId) {
     if (!ensureCanEdit()) return;
-    const person = findPerson(personId);
-    let fam = familiesAsSpouse(personId)[0];
-    if (!fam) { fam = { id: newId("F"), husb: null, wife: null, children: [] }; state.families.push(fam); }
+    if (famId === undefined) { pickUnionForChild(parentId, (id) => addChildTo(parentId, id)); return; }
+    const parentName = fullName(findPerson(parentId) || {});
+    let fam = famId ? findFamily(famId) : null;
+    if (!fam) {
+      fam = newUnion();
+      const parent = findPerson(parentId);
+      if (parent && parent.sex === "F") fam.wife = parentId; else fam.husb = parentId;
+    }
+    const child = createPerson({ last: (findPerson(parentId) || {}).last || "" });
+    const partner = findPerson(partnerOf(fam.id, parentId));
+    fam.children.push(child.id);
+    save(`Aggiunto/a figlio/a a ${parentName}${partner ? " e " + fullName(partner) : ""}`);
+    render(); openEditor(child.id);
+  }
+
+  // Nuovo partner: crea SEMPRE una nuova unione (con tipo e stato scelti), così i
+  // figli delle unioni esistenti restano dov'erano e con la coppia giusta.
+  function addPartner(personId, type, status) {
+    if (!ensureCanEdit()) return;
+    const person = findPerson(personId); if (!person) return;
+    const fam = newUnion(type, status);
     const partnerSex = person.sex === "F" ? "M" : person.sex === "M" ? "F" : "U";
-    const partner = createPerson({ first: "Coniuge", last: "", sex: partnerSex });
+    const firstNames = { matrimonio: "Coniuge", fidanzamento: "Partner", convivenza: "Partner", ex: "Ex" };
+    const partner = createPerson({ first: firstNames[unionType(fam)] || "Partner", last: "", sex: partnerSex });
     if (person.sex === "F") { fam.wife = personId; fam.husb = partner.id; }
     else { fam.husb = personId; fam.wife = partner.id; }
-    save(`Aggiunto coniuge a ${fullName(person)}`); render(); openEditor(partner.id);
+    save(`Aggiunta unione (${unionShort(fam)}) a ${fullName(person)}`); render(); openEditor(partner.id);
   }
 
   function addParents(personId) {
@@ -2476,33 +2538,37 @@
     render(); openEditor(childId);
   }
 
-  function linkSpouse(personId, spouseId) {
+  function linkSpouse(personId, spouseId, type, status) {
     if (!ensureCanEdit()) return;
     const a = findPerson(personId), b = findPerson(spouseId);
     if (!a || !b) return;
     if (personId === spouseId) { alert("Una persona non può essere coniuge di sé stessa."); return; }
-    if (familiesAsSpouse(personId).some((f) => partnerOf(f.id, personId) === spouseId)) { showToast("Già collegati come coniugi."); return; }
-    // Riusa una famiglia del soggetto con lo slot partner libero, altrimenti creane una nuova.
+    if (familiesAsSpouse(personId).some((f) => partnerOf(f.id, personId) === spouseId)) { showToast("Già collegati da un'unione."); return; }
+    // Se la persona ha un'unione senza l'altro partner, quella è la coppia dei suoi
+    // figli e va completata; altrimenti si crea una NUOVA unione (i figli non si spostano).
     let fam = familiesAsSpouse(personId).find((f) => !partnerOf(f.id, personId));
-    if (!fam) { fam = { id: newId("F"), husb: null, wife: null, children: [] }; state.families.push(fam); }
+    if (fam) { if (type) fam.type = type; if (status) fam.status = status; }
+    else fam = newUnion(type, status);
     assignCouple(fam, a, b);
-    save(`Collegato ${fullName(b)} come coniuge di ${fullName(a)}`);
+    save(`Collegato ${fullName(b)} a ${fullName(a)} (${unionShort(fam)})`);
     render(); openEditor(personId);
   }
 
-  function linkChild(parentId, childId) {
+  function linkChild(parentId, childId, famId) {
     if (!ensureCanEdit()) return;
+    if (famId === undefined) { pickUnionForChild(parentId, (id) => linkChild(parentId, childId, id)); return; }
     const parent = findPerson(parentId), child = findPerson(childId);
     if (!parent || !child) return;
     if (parentId === childId) { alert("Una persona non può essere figlia di sé stessa."); return; }
     if (isAncestorOf(childId, parentId)) { alert("Collegamento non valido: creerebbe un ciclo."); return; }
-    let fam = familiesAsSpouse(parentId)[0];
+    let fam = famId ? findFamily(famId) : null;
     const existing = familyAsChild(childId);
     if (existing && (!fam || existing.id !== fam.id)) { alert("Questa persona ha già dei genitori registrati. Scollegala prima dai suoi genitori attuali."); return; }
-    if (!fam) { fam = { id: newId("F"), husb: null, wife: null, children: [] }; state.families.push(fam); if (parent.sex === "F") fam.wife = parentId; else fam.husb = parentId; }
+    if (!fam) { fam = newUnion(); if (parent.sex === "F") fam.wife = parentId; else fam.husb = parentId; }
     if (fam.children.includes(childId)) { showToast("Già collegato/a come figlio/a."); return; }
     fam.children.push(childId);
-    save(`Collegato ${fullName(child)} come figlio/a di ${fullName(parent)}`);
+    const partner = findPerson(partnerOf(fam.id, parentId));
+    save(`Collegato ${fullName(child)} come figlio/a di ${fullName(parent)}${partner ? " e " + fullName(partner) : ""}`);
     render(); openEditor(parentId);
   }
 
@@ -2530,27 +2596,71 @@
     setTimeout(() => input.focus(), 40);
   }
 
+  // Elenco delle unioni per scegliere a quale aggiungere un figlio (i figli restano
+  // legati solo alla coppia scelta). Include l'opzione "nuova unione senza partner".
+  function openUnionChoice(personId, onPick) {
+    const who = findPerson(personId) || {};
+    const unions = familiesAsSpouse(personId);
+    const rowBtn = (famId, title, sub, label) => `<button class="btn union-choice" data-fam="${famId || ""}">
+        <span class="union-choice-main"><strong>${title}</strong> <span class="rel-kind">${label}</span></span>
+        <span class="union-choice-sub">${sub}</span></button>`;
+    const rows = unions.map((f) => {
+      const sp = findPerson(partnerOf(f.id, personId));
+      const kids = f.children.map(findPerson).filter(Boolean);
+      const sub = kids.length ? `${kids.length} ${kids.length === 1 ? "figlio/a" : "figli"}: ${kids.slice(0, 4).map(fullName).join(", ")}${kids.length > 4 ? "…" : ""}` : "nessun figlio";
+      return rowBtn(f.id, sp ? fullName(sp) : "Senza partner", sub, unionShort(f));
+    }).join("");
+    const body = openModal(`A quale unione? · ${fullName(who)}`, `
+      <p class="focus-none">Scegli la coppia giusta: i figli vengono collegati solo a quella.</p>
+      <div class="union-list">${rows}${rowBtn("", "Nuova unione senza partner", "utile per un figlio di cui si conosce un solo genitore", "")}</div>`);
+    body.querySelectorAll(".union-choice").forEach((b) => b.addEventListener("click", () => {
+      const id = b.dataset.fam || null;
+      closeModal();
+      onPick(id);
+    }));
+  }
+
   // Scelta "crea nuovo" / "collega esistente" per ogni punto di aggiunta parente.
   function openRelationChoice(kind, personId) {
     if (!ensureCanEdit()) return;
     const who = findPerson(personId); if (!who) return;
-    const titles = { partner: "Aggiungi coniuge/partner", child: "Aggiungi figlio/a", parents: "Aggiungi genitore" };
+    const titles = { partner: "Aggiungi partner", child: "Aggiungi figlio/a", parents: "Aggiungi genitore" };
+    const typeOptions = Object.keys(UNION_TYPES).map((k) => `<option value="${k}"${k === "matrimonio" ? " selected" : ""}>${UNION_TYPES[k]}</option>`).join("");
+    const partnerFields = kind === "partner" ? `
+      <div class="field-row union-fields">
+        <label class="field"><span>Tipo di unione</span><select id="relType">${typeOptions}</select></label>
+        <label class="field"><span>Stato</span><select id="relStatus">
+          <option value="attuale" selected>Attuale</option>
+          <option value="ex">Conclusa (ex)</option>
+        </select></label>
+      </div>
+      <p class="focus-none">Il nuovo partner avrà una <strong>unione separata</strong>: i figli delle unioni esistenti restano dov'erano.</p>` : "";
     const body = openModal(`${titles[kind]} di ${fullName(who)}`, `
+      ${partnerFields}
       <div class="choice-buttons">
         <button class="btn btn-primary" id="relNew">Crea nuova persona</button>
         <button class="btn" id="relLink">Collega persona esistente…</button>
       </div>`);
+    const readKind = () => {
+      const t = body.querySelector("#relType"), s = body.querySelector("#relStatus");
+      const type = t ? t.value : "matrimonio";
+      let status = s ? s.value : "attuale";
+      if (type === "ex") status = "ex";
+      return { type, status };
+    };
     body.querySelector("#relNew").addEventListener("click", () => {
+      const { type, status } = readKind();
       closeModal();
-      if (kind === "partner") addPartner(personId);
+      if (kind === "partner") addPartner(personId, type, status);
       else if (kind === "child") addChildTo(personId);
       else { addParents(personId); openEditor(personId); }
     });
     body.querySelector("#relLink").addEventListener("click", () => {
+      const { type, status } = readKind();
       closeModal();
-      const pickTitle = kind === "partner" ? "Scegli il coniuge/partner" : kind === "child" ? "Scegli il/la figlio/a" : "Scegli il genitore";
+      const pickTitle = kind === "partner" ? "Scegli il partner" : kind === "child" ? "Scegli il/la figlio/a" : "Scegli il genitore";
       openPersonPicker({ title: pickTitle, excludeIds: [personId], onPick: (id) => {
-        if (kind === "partner") linkSpouse(personId, id);
+        if (kind === "partner") linkSpouse(personId, id, type, status);
         else if (kind === "child") linkChild(personId, id);
         else linkParent(personId, id);
       } });
@@ -2569,6 +2679,8 @@
           for (const c of f.children) if (!t.children.includes(c)) t.children.push(c);
           if (!t.marriageDate && f.marriageDate) t.marriageDate = f.marriageDate;
           if (!t.marriagePlace && f.marriagePlace) t.marriagePlace = f.marriagePlace;
+          if (!t.type && f.type) t.type = f.type;
+          if (!t.status && f.status) t.status = f.status;
           continue; // f assorbita nell'altra
         }
         byKey[key] = f;
@@ -2869,10 +2981,17 @@
   function searchRowHtml(p, words) {
     const named = !!(String(p.first || "").trim() || String(p.last || "").trim());
     const nm = named ? fullName(p) : "Senza nome";
+    // Partner (unioni) anche nella ricerca: così si vede subito con chi è sposato/a o
+    // fidanzato/a, e con che stato.
+    const partners = familiesAsSpouse(p.id).map((f) => {
+      const sp = findPerson(partnerOf(f.id, p.id));
+      return sp ? `${fullName(sp)}${unionStatus(f) === "ex" ? " (ex)" : ""}` : null;
+    }).filter(Boolean);
     const meta = [
       named ? "" : unnamedDescriptor(p),
       formatDates(p),
       [p.birthPlace, p.deathPlace].filter(Boolean).map(shortPlace).join(" → "),
+      partners.length ? "con " + partners.slice(0, 2).join(", ") + (partners.length > 2 ? "…" : "") : "",
     ].filter(Boolean).join(" · ");
     const vis = lastLayout && lastLayout.pos[p.id];
     const dot = p.sex === "M" ? "male" : p.sex === "F" ? "female" : "unknown";
@@ -2961,6 +3080,7 @@
       for (const c of cf.children) if (c !== id && findPerson(c)) siblings.push(findPerson(c));
     }
     const unions = familiesAsSpouse(id).map((f) => ({
+      f,
       spouse: findPerson(partnerOf(f.id, id)),
       children: f.children.map(findPerson).filter(Boolean),
     }));
@@ -2974,8 +3094,9 @@
     html += sect("Genitori", parents);
     html += sect("Fratelli e sorelle", siblings);
     for (const u of unions) {
-      if (u.spouse) html += sect("Coniuge", [u.spouse]);
-      html += sect("Figli", u.children);
+      const label = ` <span class="rel-kind">${escapeHtml(unionShort(u.f))}</span>`;
+      if (u.spouse) html += sect("Coniuge" + label, [u.spouse]);
+      html += sect("Figli" + label, u.children);
     }
     if (!parents.length && !siblings.length && !unions.length) html += `<p class="focus-none">Nessuna relazione registrata.</p>`;
     const visible = lastLayout && lastLayout.pos[id];
@@ -3014,6 +3135,9 @@
   function openDetail(id) {
     const p = findPerson(id); if (!p) return;
     detailId = id;
+    // "Aggiungi partner" solo per l'editor autorizzato (gli ospiti sono in sola lettura).
+    const ap = document.getElementById("detailAddPartner");
+    if (ap) ap.hidden = !canEdit();
     renderDetail(p);
     document.getElementById("detailOverlay").hidden = false;
     document.getElementById("detail").hidden = false;
@@ -3060,13 +3184,19 @@
     const sect = (title, rows) => rows ? `<div class="focus-sect"><h4>${title}</h4>${rows}</div>` : "";
     html += sect("Genitori", parents.map((x) => miniPersonHtml(x)).join(""));
     html += sect("Fratelli e sorelle", siblings.map((x) => miniPersonHtml(x)).join(""));
+    // Unioni: per ciascuna il partner, tipo e stato, e i figli di QUELLA unione.
     for (const u of unions) {
-      if (u.spouse) {
-        const marr = formatMarriage(u.f);
-        html += sect("Coniuge" + (marr ? ` <span class="rel-kind">${escapeHtml(marr)}</span>` : ""), miniPersonHtml(u.spouse));
-      }
-      const childTitle = "Figli" + (u.spouse && unions.length > 1 ? ` (con ${escapeHtml(fullName(u.spouse))})` : "");
-      html += sect(childTitle, u.children.map((x) => miniPersonHtml(x)).join(""));
+      const marr = formatMarriage(u.f);
+      const head = `${u.spouse ? "Unione con " + escapeHtml(fullName(u.spouse)) : "Unione senza partner registrato"}` +
+        ` <span class="rel-kind">${escapeHtml(unionShort(u.f))}</span>`;
+      let block = `<div class="focus-sect union-sect"><h4>${head}</h4>`;
+      if (marr) block += `<div class="rel-marriage">${escapeHtml(marr)}</div>`;
+      if (u.spouse) block += miniPersonHtml(u.spouse);
+      block += u.children.length
+        ? `<div class="union-kids-title">Figli di questa unione</div>` + u.children.map((x) => miniPersonHtml(x)).join("")
+        : `<div class="union-kids-none">Nessun figlio registrato con ${u.spouse ? escapeHtml(fullName(u.spouse)) : "questa unione"}.</div>`;
+      block += `</div>`;
+      html += block;
     }
     if (!parents.length && !siblings.length && !unions.length) html += `<p class="focus-none">Nessuna relazione registrata.</p>`;
     const body = document.getElementById("detailBody");
@@ -3130,6 +3260,8 @@
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const out = [];
     for (const f of state.families) {
+      // Anniversari solo per matrimoni ancora in corso.
+      if (unionType(f) !== "matrimonio" || unionStatus(f) === "ex") continue;
       const h = findPerson(f.husb), w = findPerson(f.wife);
       if (!h || !w || !isLiving(h) || !isLiving(w)) continue;
       const dm = dayMonthOf(f.marriageDate); if (!dm) continue;
@@ -3174,7 +3306,8 @@
     const fmt = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long" });
     let html = `<div class="stats-grid">
       <div class="stat"><b>${ps.length}</b><span>persone</span></div>
-      <div class="stat"><b>${state.families.length}</b><span>famiglie</span></div>
+      <div class="stat"><b>${state.families.length}</b><span>unioni</span></div>
+      <div class="stat"><b>${ps.filter((p) => familiesAsSpouse(p.id).length > 1).length}</b><span>con più unioni</span></div>
       <div class="stat"><b>${computeGenerationsCount()}</b><span>generazioni</span></div>
       <div class="stat"><b>${living}</b><span>in vita</span></div>
       <div class="stat"><b>${male}</b><span>maschi</span></div>
@@ -3751,6 +3884,7 @@
     $("#detailOverlay").addEventListener("click", closeDetail);
     // Azioni della scheda: footer sempre visibile (non vengono tagliate dal contenuto).
     $("#detailCenter").addEventListener("click", () => { const id = detailId; if (!id) return; closeDetail(); centerOnPerson(id, true); });
+    $("#detailAddPartner").addEventListener("click", () => { const id = detailId; if (!id) return; openRelationChoice("partner", id); });
     $("#detailExplore").addEventListener("click", () => { const id = detailId; if (!id) return; closeDetail(); viewState.focusId = id; setViewMode("descendants", true); });
     document.addEventListener("keydown", (e) => { const d = document.getElementById("detail"); if (e.key === "Escape" && d && !d.hidden) closeDetail(); });
     $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
