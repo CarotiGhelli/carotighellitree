@@ -25,7 +25,7 @@
   let historyLog = []; // cronologia modifiche (specchiata su Firestore nel documento principale)
   let lastKnownRev = 0; // ultima versione del documento vista da questo dispositivo (rilevamento conflitti)
 
-  const CARD_W = 160, CARD_H = 64;
+  const CARD_W = 160, CARD_H = 72;
   const H_GAP = 42, COUPLE_GAP = 26, V_GAP = 176, TREE_GAP = 80;
   const SETTLE_ITERS = 0; // rifinitura: la riserva ricorsiva è già pulita
 
@@ -56,6 +56,12 @@
     if (L <= 29) return 10;
     if (L <= 37) return 9;
     return 8.5;
+  }
+  // Iniziali per l'avatar (es. "Michela La Marca" -> "ML").
+  function personInitials(p) {
+    const f = String(p.first || "").trim(), l = String(p.last || "").trim();
+    const s = (f ? f[0] : "") + (l ? l[0] : "");
+    return (s || "?").toUpperCase();
   }
   function familiesAsSpouse(id) { return state.families.filter((f) => f.husb === id || f.wife === id); }
   function familyAsChild(id) { return state.families.find((f) => f.children.includes(id)); }
@@ -1159,18 +1165,23 @@
     el.dataset.id = p.id;
     if (p.id === detailId) el.classList.add("is-selected");
     const dates = formatDates(p);
-    const living = !p.deceased && !p.death;
+    const hasDeath = !!(p.death || p.deceased);
+    const hasBirth = !!(String(p.birth || "").trim());
+    const living = !hasDeath && hasBirth;
     const avatar = p.photo
       ? `<div class="avatar" style="background-image:url('${p.photo}')"></div>`
-      : `<div class="avatar">${p.sex === "F" ? "👩" : p.sex === "M" ? "👨" : "👤"}</div>`;
+      : `<div class="avatar initials">${escapeHtml(personInitials(p))}</div>`;
+    const place = (p.birthPlace || p.deathPlace || "").trim();
     count = count || 0;
     const nm = fullName(p), fs = nameFontSize(nm);
+    if (hasDeath) el.classList.add("deceased");
     el.innerHTML = `${avatar}
       <div class="info">
         <div class="name" style="font-size:${fs}px">${escapeHtml(nm)}</div>
         ${dates ? `<div class="dates">${escapeHtml(dates)}</div>` : ""}
+        ${place ? `<div class="place">📍 ${escapeHtml(place)}</div>` : ""}
       </div>
-      ${living ? `<span class="living-dot" title="In vita"></span>` : ""}
+      ${living ? `<span class="living-dot" title="In vita"></span>` : (!hasDeath && !hasBirth ? `<span class="unknown-dot" title="Date non note">?</span>` : "")}
       <span class="edit-pencil" title="Apri scheda">✎</span>
       ${count > 0 ? `<span class="root-count" title="${count} discendenti registrati">${count}</span>` : ""}`;
     el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); openEditor(p.id); });
@@ -1192,17 +1203,22 @@
     el.style.left = pos.x + "px"; el.style.top = pos.y + "px";
     el.dataset.id = p.id;
     const dates = formatDates(p);
-    const living = !p.deceased && !p.death;
+    const hasDeath = !!(p.death || p.deceased);
+    const hasBirth = !!(String(p.birth || "").trim());
+    const living = !hasDeath && hasBirth;
     const avatar = p.photo
       ? `<div class="avatar" style="background-image:url('${p.photo}')"></div>`
-      : `<div class="avatar">${p.sex === "F" ? "👩" : p.sex === "M" ? "👨" : "👤"}</div>`;
+      : `<div class="avatar initials">${escapeHtml(personInitials(p))}</div>`;
+    const place = (p.birthPlace || p.deathPlace || "").trim();
     const nm = fullName(p), fs = nameFontSize(nm);
+    if (hasDeath) el.classList.add("deceased");
     el.innerHTML = `${avatar}
       <div class="info">
         <div class="name" style="font-size:${fs}px">${escapeHtml(nm)}</div>
         ${dates ? `<div class="dates">${escapeHtml(dates)}</div>` : ""}
+        ${place ? `<div class="place">📍 ${escapeHtml(place)}</div>` : ""}
       </div>
-      ${living ? `<span class="living-dot" title="In vita"></span>` : ""}
+      ${living ? `<span class="living-dot" title="In vita"></span>` : (!hasDeath && !hasBirth ? `<span class="unknown-dot" title="Date non note">?</span>` : "")}
       <span class="edit-pencil" title="Apri scheda">✎</span>`;
 
     el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); openEditor(p.id); });
@@ -2505,7 +2521,7 @@
     const sexLabel = p.sex === "F" ? "Femmina" : p.sex === "M" ? "Maschio" : "Non specificato";
     const avatar = p.photo
       ? `<div class="detail-avatar" style="background-image:url('${p.photo}')"></div>`
-      : `<div class="detail-avatar">${p.sex === "F" ? "👩" : p.sex === "M" ? "👨" : "👤"}</div>`;
+      : `<div class="detail-avatar initials" style="color:${p.sex === "F" ? "#e98aa6" : p.sex === "M" ? "#36a9d6" : "#8795a1"}">${escapeHtml(personInitials(p))}</div>`;
     const birthVal = [(p.birth || "").trim(), (p.birthPlace || "").trim()].filter(Boolean).join(" · ") || "—";
     const deathVal = (p.death || p.deathPlace || p.deceased)
       ? ([(p.death || "").trim(), (p.deathPlace || "").trim()].filter(Boolean).join(" · ") || "Deceduto/a")
@@ -3107,6 +3123,14 @@
         const next = !mmEl.classList.contains("collapsed");
         applyMM(next);
         try { localStorage.setItem(MM_KEY, next ? "1" : "0"); } catch (_) {}
+      });
+    }
+    // Legenda richiudibile.
+    const lg = $("#legend"), lgBtn = $("#legendToggle");
+    if (lg && lgBtn) {
+      lgBtn.addEventListener("click", () => {
+        const collapsed = lg.classList.toggle("collapsed");
+        lgBtn.textContent = collapsed ? "Legenda ▾" : "Legenda ▴";
       });
     }
     $("#modalClose").addEventListener("click", closeModal);

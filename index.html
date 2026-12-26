@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Albero Genealogico — Caroti Ghelli</title>
-  <link rel="stylesheet" href="styles.css?v=42" />
+  <link rel="stylesheet" href="styles.css?v=43" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -100,6 +100,17 @@
     <div id="minimap" class="minimap">
       <button id="minimapToggle" class="mm-toggle" title="Mostra/nascondi minimappa">🗺</button>
       <div class="mm-canvas-wrap"><canvas id="minimapCanvas" width="150" height="100"></canvas></div>
+    </div>
+    <div id="legend" class="legend collapsed">
+      <div class="legend-body">
+        <div><span class="lg-card male"></span> Uomo</div>
+        <div><span class="lg-card female"></span> Donna</div>
+        <div><span class="lg-dot"></span> In vita</div>
+        <div><span class="lg-unknown">?</span> Date non note</div>
+        <div><span class="lg-badge">3</span> N. discendenti</div>
+        <div><span class="lg-badge plus">+2</span> Parenti nascosti (clicca)</div>
+      </div>
+      <button id="legendToggle" class="legend-toggle" title="Legenda">Legenda ▾</button>
     </div>
   </main>
 
@@ -227,7 +238,7 @@
 
   <script src="firebase-config.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="gedcom.js?v=42"></script>
-  <script src="app.js?v=42"></script>
+  <script src="gedcom.js?v=43"></script>
+  <script src="app.js?v=43"></script>
 </body>
 </html>
