@@ -784,14 +784,17 @@ html[data-theme="dark"] .card .info-card:hover { background: var(--accent); colo
 }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 
-/* Quando la minimappa è aperta, lo zoom si sposta a sinistra per non sovrapporsi. */
-:root { --mm-w: 150px; }
-body.minimap-open #zoomCtl { right: calc(var(--mm-w) + 18px); }
+/* Lo zoom sta sempre ATTACCATO al bordo destro: la minimappa è in basso a destra e non
+   si sovrappone (lo zoom resta a metà altezza). Si sposta a sinistra solo quando è
+   aperta la scheda/modifica laterale, che altrimenti lo coprirebbe. */
 @media (min-width: 701px) {
-  body.panel-open.minimap-open #zoomCtl { right: calc(min(420px, 92vw) + var(--mm-w) + 20px); }
+  body.panel-open #zoomCtl { right: calc(min(420px, 92vw) + 20px); }
+}
+/* Schermi bassi: lo zoom si alza sopra la minimappa invece di finirci sopra. */
+@media (max-height: 780px) and (min-width: 701px) {
+  .zoom-ctl { top: auto; bottom: 172px; transform: none; }
 }
 @media (max-width: 700px) {
-  :root { --mm-w: 132px; }
   .card .info-card, .card .edit-pencil { width: 24px; height: 24px; font-size: 14px; }
   .card .name { padding-right: 26px; }
 }
