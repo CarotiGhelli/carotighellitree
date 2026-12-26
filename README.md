@@ -57,7 +57,9 @@ poi se **creare una scheda nuova** o **collegare una persona esistente**. Nasce 
 si cambiano in ogni momento dal modulo di modifica (riga dell'unione). Nella scheda persona
 compaiono come "Unione con … · tipo · stato" con i figli di quella singola unione. Nell'albero
 si vedono tutte le unioni: una coppia senza figli è un semplice collegamento di coppia, senza
-barra dei figli. Nell'export GEDCOM ogni unione è una famiglia **FAM**.
+barra dei figli. Nella vista **Famiglia** di una persona si vedono anche le altre unioni del
+suo partner, **complete dei loro figli** (es. Famiglia di Francesca → Francesca, Stefano e le
+figlie di Stefano con l'altra partner). Nell'export GEDCOM ogni unione è una famiglia **FAM**.
 - **Zoom** `+ / − / ⤢` (adatta), **trascina** per spostare, **rotellina** per zoomare.
 - **Punto di partenza**: l'albero si apre sulla **famiglia di Giovanni Caroti**. Se ti perdi
 girando per l'albero, il pulsante **🏠** in alto a sinistra (oppure **◎** in basso a destra)

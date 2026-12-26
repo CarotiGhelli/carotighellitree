@@ -873,6 +873,21 @@
         if (viewState.expDown[id]) for (const c of g.child[id]) if (!vis.has(c)) { vis.add(c); changed = true; }
       }
     }
+    // In vista "Famiglia" le altre unioni del PARTNER del focus vanno mostrate complete:
+    // altrimenti il partner compare con l'altro coniuge ma senza i loro figli (coppia
+    // "troncata"). Si aggiungono l'altro partner e i SUOI figli — sempre sotto quella
+    // coppia, mai sotto il focus. Un solo livello: il resto resta dietro le frecce +N.
+    if (viewState.mode === "family") {
+      for (const sp of g.spouse[viewState.focusId] || []) {
+        for (const f of state.families) {
+          if (f.husb !== sp && f.wife !== sp) continue;
+          const other = f.husb === sp ? f.wife : f.husb;
+          if (!other || other === viewState.focusId || !g.byId[other]) continue;
+          vis.add(other);
+          for (const c of f.children) if (g.byId[c]) vis.add(c);
+        }
+      }
+    }
     const countHidden = (id, nb) => {
       const seen = new Set(); const st = [...nb[id]]; let n = 0;
       while (st.length) { const x = st.pop(); if (seen.has(x)) continue; seen.add(x); if (!vis.has(x)) n++; for (const y of nb[x]) st.push(y); }
