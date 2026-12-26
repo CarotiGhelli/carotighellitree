@@ -271,7 +271,78 @@
 
   // ============================================================ PERSISTENZA
   function saveView() { try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch (_) {} }
-  function loadView() { try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); if (v) Object.assign(view, v); } catch (_) {} view.scale = Math.min(2.5, Math.max(0.5, view.scale || 1)); }
+  function loadView() { try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); if (v) Object.assign(view, v); } catch (_) {} view.scale = Math.min(2.5, Math.max(0.1, view.scale || 1)); }
+
+  // ---------------------------------------------------------- CARICAMENTO
+  // Ultima copia dell'albero ricevuta dal server: serve solo a disegnare subito
+  // qualcosa mentre Firestore risponde. Resta sul dispositivo, non viene inviata.
+  const CACHE_KEY = "albero-cache-v1-" + TREE_DOC_ID;
+  let treeReady = false;        // true quando i dati del server sono arrivati
+  let loadingWatchdog = null;
+  let paintedFromCache = false;
+
+  function readTreeCache() {
+    try {
+      const c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+      if (c && Array.isArray(c.persons) && c.persons.length) return c;
+    } catch (_) {}
+    return null;
+  }
+
+  function writeTreeCache() {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ persons: state.persons, families: state.families, seq, savedAt: Date.now() })); } catch (_) {}
+  }
+
+  // Mostra l'indicatore di caricamento. "soft" = l'albero è già visibile dalla copia
+  // locale e si sta solo aggiornando: sfondo trasparente, si può già navigare.
+  function showTreeLoading(soft) {
+    const box = document.getElementById("treeLoading");
+    if (!box) return;
+    box.hidden = false;
+    box.classList.toggle("soft", !!soft);
+    box.classList.remove("timed-out");
+    document.body.classList.add("app-loading");
+    const t = document.getElementById("treeLoadingText");
+    const s = document.getElementById("treeLoadingSub");
+    const r = document.getElementById("treeLoadingRetry");
+    if (t) t.textContent = soft ? "Aggiornamento dei dati…" : "Caricamento dell'albero…";
+    if (s) s.textContent = soft ? "È visibile l'ultima copia salvata su questo dispositivo" : "Recupero dei dati da Firebase";
+    if (r) r.hidden = true;
+    clearTimeout(loadingWatchdog);
+    // Se il server tarda, lo diciamo invece di lasciare un vuoto muto.
+    loadingWatchdog = setTimeout(() => {
+      if (treeReady) return;
+      const b = document.getElementById("treeLoading");
+      if (!b) return;
+      b.classList.remove("soft");
+      b.classList.add("timed-out");
+      if (t) t.textContent = "Il caricamento sta impiegando più del previsto.";
+      if (s) s.textContent = "Controlla la connessione e premi Riprova.";
+      if (r) r.hidden = false;
+    }, 8000);
+  }
+
+  function setTreeReady() {
+    treeReady = true;
+    clearTimeout(loadingWatchdog);
+    document.body.classList.remove("app-loading");
+    const box = document.getElementById("treeLoading");
+    if (box) box.hidden = true;
+  }
+
+  function showTreeLoadError(msg) {
+    const box = document.getElementById("treeLoading");
+    if (!box) return;
+    box.hidden = false;
+    box.classList.remove("soft");
+    box.classList.add("timed-out");
+    const t = document.getElementById("treeLoadingText");
+    const s = document.getElementById("treeLoadingSub");
+    const r = document.getElementById("treeLoadingRetry");
+    if (t) t.textContent = "Impossibile caricare l'albero.";
+    if (s) s.textContent = msg;
+    if (r) r.hidden = false;
+  }
 
   // Copia indipendente (non condivide riferimenti con lo stato live), usata per i
   // pacchetti da scrivere su Firestore: eventuali modifiche locali fatte mentre il
@@ -446,7 +517,8 @@
 
         if (!snap.exists) {
           // Il documento è davvero assente sul server: crea i dati iniziali UNA sola volta.
-          if (!seededOnce) { seededOnce = true; seedData(); save("Creazione dati iniziali"); render(); fitToScreen(); }
+          if (!seededOnce) { seededOnce = true; seedData(); save("Creazione dati iniziali"); render(); fitToScreen(); writeTreeCache(); }
+          setTreeReady();
           return;
         }
         const data = snap.data();
@@ -459,9 +531,27 @@
           lastKnownRev = typeof data.rev === "number" ? data.rev : 0;
           ensurePersonSources();
           render();
+          writeTreeCache();
+          if (!treeReady) {
+            setTreeReady();
+            // Primo disegno con i dati veri: inquadra la vista corrente. Se avevamo già
+            // disegnato la copia locale, la posizione è la stessa e non serve spostare.
+            if (!paintedFromCache) {
+              const pid = viewState.focusId;
+              if (viewState.mode === "all") setTimeout(() => fitToScreen(true), 30);
+              else if (pid) setTimeout(() => centerOnPerson(pid, true), 30);
+            }
+          }
+        } else if (!treeReady) {
+          // I dati locali sono già validi: sblocca l'interfaccia mentre il salvataggio finisce.
+          setTreeReady();
         }
       },
-      (err) => { console.warn("Firestore listener error", err); showToast("Errore connessione"); }
+      (err) => {
+        console.warn("Firestore listener error", err);
+        showToast("Errore connessione");
+        if (!treeReady) showTreeLoadError("Controlla la connessione e premi Riprova.");
+      }
     );
   }
 
@@ -623,14 +713,30 @@
       const withAnc = parents.filter((p) => g.parent[p].length);
       return withAnc.find((p) => g.byId[p] && g.byId[p].sex === "M") || withAnc[0] || parents[0];
     };
+    // Profondità massima già esplorata per nodo: evita ricorsioni esplosive (grafi
+    // densi/incrociati) e i cicli, che prima potevano far fallire il rendering.
+    const seenUp = new Map(), seenDown = new Map();
     const climb = (id, b) => {
       if (viewState.colUp[id]) return;
       if (!(b > 0 || viewState.expUp[id])) return;
+      const prev = seenUp.get(id);
+      if (prev != null && prev >= b) return;
+      seenUp.set(id, b);
       const parents = g.parent[id];
       for (const p of parents) vis.add(p);              // mostra sempre la coppia dei genitori
-      if (parents.length) climb(chooseSide(parents), b - 1); // ...ma sali una linea sola
+      if (parents.length) {
+        const next = chooseSide(parents);
+        if (next) climb(next, b - 1);                   // ...ma sali una linea sola
+      }
     };
-    const descend = (id, b) => { if (viewState.colDown[id]) return; if (!(b > 0 || viewState.expDown[id])) return; for (const c of g.child[id]) { vis.add(c); descend(c, b - 1); } };
+    const descend = (id, b) => {
+      if (viewState.colDown[id]) return;
+      if (!(b > 0 || viewState.expDown[id])) return;
+      const prev = seenDown.get(id);
+      if (prev != null && prev >= b) return;
+      seenDown.set(id, b);
+      for (const c of g.child[id]) { vis.add(c); descend(c, b - 1); }
+    };
     climb(viewState.focusId, up); descend(viewState.focusId, down);
     // coniugi + espansioni per-nodo, fino a stabilità
     let changed = true;
@@ -705,7 +811,7 @@
   function pickDefaultFocus() {
     if (!state.persons.length) return null;
     // Punto di partenza dell'albero: Carlo Caroti Ghelli (capostipite della famiglia).
-    const carlo = state.persons.find((p) => (fullName(p) || "").toLowerCase() === "carlo caroti ghelli");
+    const carlo = state.persons.find((p) => hasName(p, "carlo", "caroti ghelli"));
     if (carlo) return carlo.id;
     const g = buildGraph();
     let best = state.persons[0].id, bestScore = -Infinity;
@@ -1050,7 +1156,7 @@
           segs.push({ x1: lp.x + CARD_W, y1: lp.y + CARD_H / 2, x2: rp.x, y2: rp.y + CARD_H / 2 });
           midX = (lp.x + CARD_W + rp.x) / 2; bottomY = lp.y + CARD_H;
           startY = lp.y + CARD_H / 2; // parte dal collegamento tra i coniugi: niente vuoto tra le due carte
-          const my = yearOf(f.marriageDate);
+          const my = yearOf(fam.marriageDate);
           if (my != null) labels.push({ x: midX, y: lp.y + CARD_H / 2, text: String(my) });
         } else {
           // Coppia "spezzata" (es. matrimonio multiplo): niente linea orizzontale lunga.
@@ -1128,6 +1234,8 @@
   }
 
   function render(animate) {
+    try {
+    const errBox = $("#renderError"); if (errBox) errBox.hidden = true;
     if (pathMode) exitPathMode();
     // Posizioni precedenti (per l'animazione FLIP)
     const oldPos = {};
@@ -1179,9 +1287,32 @@
     } else {
       linksEl.style.opacity = "1";
     }
+    } catch (err) {
+      handleRenderError(err);
+    }
   }
 
-  // Carta dell'indice dei capostipiti: clic = entra nella sua famiglia (Discendenti).
+  function handleRenderError(err) {
+    try { console.error("Errore nel disegno dell'albero", err); } catch (_) {}
+    try { cardsEl.innerHTML = ""; linksEl.innerHTML = ""; } catch (_) {}
+    try { const cv = document.getElementById("minimapCanvas"); if (cv) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height); } catch (_) {}
+    const box = document.getElementById("renderError"); if (box) box.hidden = false;
+  }
+
+  // Confronto robusto nome/cognome: nel documento i nomi possono contenere
+  // virgolette o secondi nomi (es. Carlo "Mario" Caroti Ghelli).
+  function hasName(p, first, last) {
+    const firstToken = norm(p.first || "").split(/\s+/)[0].replace(/[^a-z]/g, "");
+    return firstToken === first && norm(p.last || "") === last;
+  }
+
+  // Persona principale (Pietro Caroti Ghelli): punto di ritorno del pulsante ◎.
+  function principalId() {
+    const p = state.persons.find((x) => hasName(x, "pietro", "caroti ghelli"));
+    return p ? p.id : pickDefaultFocus();
+  }
+
+  // Carta dell'indice dei capostipiti: clic = scheda di sola lettura (come ovunque).
   function buildRootCard(p, pos, count) {
     const el = document.createElement("div");
     el.className = "card root-card " + (p.sex === "M" ? "male" : p.sex === "F" ? "female" : "unknown");
@@ -1206,13 +1337,12 @@
         ${place ? `<div class="place">📍 ${escapeHtml(place)}</div>` : ""}
       </div>
       ${living ? `<span class="living-dot" title="In vita"></span>` : (!hasDeath && !hasBirth ? `<span class="unknown-dot" title="Date non note">?</span>` : "")}
-      <span class="edit-pencil" title="Apri scheda">✎</span>
+      <span class="edit-pencil" title="Modifica">✎</span>
       ${count > 0 ? `<span class="root-count" title="${count} discendenti registrati">${count}</span>` : ""}`;
     el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); openEditor(p.id); });
     el.addEventListener("click", (e) => {
       e.stopPropagation();
-      viewState.focusId = p.id;
-      setViewMode("descendants");
+      openDetail(p.id);
     });
     return el;
   }
@@ -1243,7 +1373,7 @@
         ${place ? `<div class="place">📍 ${escapeHtml(place)}</div>` : ""}
       </div>
       ${living ? `<span class="living-dot" title="In vita"></span>` : (!hasDeath && !hasBirth ? `<span class="unknown-dot" title="Date non note">?</span>` : "")}
-      <span class="edit-pencil" title="Apri scheda">✎</span>`;
+      <span class="edit-pencil" title="Modifica">✎</span>`;
 
     el.querySelector(".edit-pencil").addEventListener("click", (e) => { e.stopPropagation(); openEditor(p.id); });
 
@@ -1416,7 +1546,7 @@
         const r = viewportEl.getBoundingClientRect();
         const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
         const my = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
-        const target = Math.min(2.5, Math.max(0.5, tPinch.s0 * tDist(e) / tPinch.d0));
+        const target = Math.min(2.5, Math.max(0.1, tPinch.s0 * tDist(e) / tPinch.d0));
         const k = target / view.scale;
         view.x = mx - (mx - view.x) * k;
         view.y = my - (my - view.y) * k;
@@ -1440,7 +1570,7 @@
 
   function zoomCenter(factor) { zoomAt(viewportEl.clientWidth / 2, viewportEl.clientHeight / 2, factor); }
   function zoomAt(mx, my, factor) {
-    const ns = Math.min(2.5, Math.max(0.5, view.scale * factor));
+    const ns = Math.min(2.5, Math.max(0.1, view.scale * factor));
     const k = ns / view.scale;
     view.x = mx - (mx - view.x) * k; view.y = my - (my - view.y) * k; view.scale = ns;
     applyTransform(); saveView();
@@ -1448,20 +1578,33 @@
 
   function fitToScreen(animate) {
     if (!lastLayout) return;
+    const pos = lastLayout.pos || {};
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const id in pos) {
+      const p = pos[id]; if (!p) continue;
+      minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x + CARD_W); maxY = Math.max(maxY, p.y + CARD_H);
+    }
+    if (!isFinite(minX) || maxX <= minX) { drawMinimap(); return; }
+    const w = maxX - minX, h = maxY - minY;
     const vw = viewportEl.clientWidth, vh = viewportEl.clientHeight;
-    const w = lastLayout.width || 1, h = lastLayout.height || 1;
-    // Con alberi molto larghi (tante persone in modalità "Tutto") adattare tutta la
-    // larghezza allo schermo rende le carte illeggibili (nomi ridotti a pochi pixel).
-    // Non si scende mai sotto una scala leggibile: se l'albero non entra tutto in
-    // orizzontale, resta scorribile con trascinamento/pizzico e la minimappa aiuta a
-    // orientarsi, ma quel che si vede si legge sempre.
-    const MIN_READABLE_SCALE = 0.7;
-    const fitScale = Math.min((vw - 40) / w, (vh - 40) / h, 1.6);
-    view.scale = Math.max(MIN_READABLE_SCALE, fitScale);
-    view.x = (vw - w * view.scale) / 2;
-    view.y = Math.max(10, (vh - h * view.scale) / 2); // centra anche in verticale se c'è spazio
+    // Margini per non finire sotto header, hint, legenda o minimappa.
+    const topInset = 48, leftInset = 16, bottomInset = 20, rightInset = 16;
+    const mm = document.getElementById("minimap");
+    const mmVisible = !!(mm && !mm.classList.contains("collapsed") && getComputedStyle(mm).display !== "none");
+    const lg = document.getElementById("legend");
+    const lgVisible = !!(lg && !lg.classList.contains("collapsed"));
+    const extraR = mmVisible ? 170 : 0;
+    const extraB = Math.max(lgVisible ? 86 : 0, mmVisible ? 120 : 0);
+    const availW = Math.max(120, vw - leftInset - rightInset - extraR);
+    const availH = Math.max(120, vh - topInset - bottomInset - extraB);
+    const fitScale = Math.min(availW / w, availH / h, 1.6);
+    view.scale = Math.max(0.05, fitScale);
+    view.x = leftInset + (availW - w * view.scale) / 2 - minX * view.scale;
+    view.y = topInset + (availH - h * view.scale) / 2 - minY * view.scale;
     if (animate) animateWorld();
     applyTransform(); saveView(); drawMinimap();
+    if (typeof updateZoomLabel === "function") updateZoomLabel();
   }
 
   // ============================================================ MINIMAPPA
@@ -1512,11 +1655,7 @@
       }
     }
     const hint = document.querySelector(".hint-pan");
-    if (hint) {
-      hint.textContent = viewState.mode === "all"
-        ? "Trascina per spostare · rotellina/pizzico per zoom · clic su un capostipite = esplora la sua famiglia"
-        : "Trascina per spostare · rotellina/pizzico per zoom · clic = scheda persona · doppio clic = centra · doppio clic sullo sfondo = adatta";
-    }
+    if (hint) hint.textContent = "Trascina per spostare · rotellina/pizzico per zoom · clic = scheda persona · doppio clic = centra · doppio clic sullo sfondo = adatta";
   }
 
   // ============================================================ EDITOR
@@ -2515,7 +2654,7 @@
     html += `<div class="focus-actions">
       ${visible ? `<button class="btn" id="focusCenter">Mostra nell'albero</button>` : ""}
       <button class="btn" id="focusFamily">Esplora la sua famiglia</button>
-      <button class="btn btn-primary" id="focusEdit">Apri scheda</button>
+      <button class="btn btn-primary" id="focusEdit">Modifica</button>
     </div>`;
     const body = openModal("Famiglia di " + fullName(p), html);
     body.querySelectorAll(".mini-person").forEach((row) => {
@@ -2595,12 +2734,16 @@
     if (!parents.length && !siblings.length && !unions.length) html += `<p class="focus-none">Nessuna relazione registrata.</p>`;
     html += `<div class="detail-actions">
         <button class="btn" id="detailCenter">Centra nell'albero</button>
+        <button class="btn" id="detailExplore">Esplora la sua famiglia</button>
         <button class="btn btn-primary" id="detailEdit">✎ Modifica</button>
       </div>`;
     const body = document.getElementById("detailBody");
     body.innerHTML = html;
     body.querySelectorAll(".mini-person").forEach((row) => row.addEventListener("click", () => openDetail(row.dataset.id)));
     const ce = body.querySelector("#detailCenter"); if (ce) ce.addEventListener("click", () => { closeDetail(); centerOnPerson(p.id, true); });
+    // Dalla scheda di lettura si può entrare esplicitamente nella famiglia (Discendenti),
+    // senza rendere il clic sulla carta una modifica o un cambio di vista.
+    const ex = body.querySelector("#detailExplore"); if (ex) ex.addEventListener("click", () => { closeDetail(); viewState.focusId = p.id; setViewMode("descendants"); });
     const ed = body.querySelector("#detailEdit"); if (ed) ed.addEventListener("click", () => { closeDetail(); openEditor(p.id); });
   }
 
@@ -3183,7 +3326,13 @@
     if (zi) zi.addEventListener("click", () => zoomCenter(1.2));
     if (zo) zo.addEventListener("click", () => zoomCenter(1 / 1.2));
     if (zf) zf.addEventListener("click", () => fitToScreen(true));
-    if (zg) zg.addEventListener("click", () => { if (viewState.focusId) centerOnPerson(viewState.focusId, true); else fitToScreen(true); });
+    if (zg) zg.addEventListener("click", () => { const pid = principalId(); if (pid) setFocus(pid); });
+    // Recupero da errore di disegno
+    const loadingRetry = $("#treeLoadingRetry");
+    if (loadingRetry) loadingRetry.addEventListener("click", () => { loadingRetry.disabled = true; location.reload(); });
+    const rRetry = $("#renderRetry"), rPrincipal = $("#renderPrincipal");
+    if (rRetry) rRetry.addEventListener("click", () => { const b = $("#renderError"); if (b) b.hidden = true; render(true); const pid = viewState.focusId; if (pid) centerOnPerson(pid, true); else fitToScreen(true); });
+    if (rPrincipal) rPrincipal.addEventListener("click", () => { const b = $("#renderError"); if (b) b.hidden = true; const pid = principalId(); if (pid) setFocus(pid); });
     $("#modalClose").addEventListener("click", closeModal);
     // Scheda persona: chiusura con X, clic fuori (overlay) o tasto Esc.
     $("#detailClose").addEventListener("click", closeDetail);
@@ -3216,6 +3365,19 @@
     loadViewState();
     fixViewportTop();
     initAuth();
+    // Disegna subito l'ultima copia locale (se c'è) e mostra l'indicatore finché
+    // non arrivano i dati aggiornati dal server.
+    const cached = readTreeCache();
+    if (cached) {
+      state = { persons: cached.persons, families: cached.families };
+      seq = typeof cached.seq === "number" ? cached.seq : 1;
+      ensurePersonSources();
+      paintedFromCache = true;
+      render();
+      if (viewState.mode === "all") fitToScreen();
+      else if (viewState.focusId) centerOnPerson(viewState.focusId);
+    }
+    showTreeLoading(!!cached);
     startListening();
     window.__exportPNG = exportPNG; // usato solo per le verifiche automatiche
   }

@@ -659,3 +659,66 @@ html[data-theme="dark"] .detail-avatar, html[data-theme="dark"] .photo-preview {
   .world.animating { transition: none !important; }
 }
 
+/* ---------- Errore di disegno ---------- */
+.render-error { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 30; pointer-events: none; }
+.render-error-box { pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 16px 20px; max-width: 360px; text-align: center; }
+.render-error-box p { margin: 0 0 6px; }
+.render-error-sub { color: var(--muted); font-size: 13px; margin-bottom: 12px !important; }
+.render-error-actions { display: flex; gap: 8px; justify-content: center; }
+html[data-theme="dark"] .render-error-box { background: #1c2128; border-color: #2d3540; }
+
+/* "Elimina persona": meno prominente di "Salva" */
+.editor-foot #btnDelete { background: transparent; border-color: transparent; color: var(--muted); font-weight: 600; padding: 7px 10px; }
+.editor-foot #btnDelete:hover { color: var(--danger); background: #fdf2f1; border-color: #f0c4c0; }
+html[data-theme="dark"] .editor-foot #btnDelete:hover { background: #3a2220; border-color: #5a3330; }
+
+/* ---------- Indicatore di caricamento iniziale ---------- */
+.tree-loading {
+  position: absolute; inset: 0; z-index: 45;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(238,241,244,.96);
+  cursor: default;
+}
+/* "soft": l'albero è già visibile dalla copia locale, si stanno solo aggiornando i dati */
+.tree-loading.soft { background: transparent; pointer-events: none; }
+.tree-loading.timed-out { background: rgba(238,241,244,.88); pointer-events: auto; }
+.tree-loading-box {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 18px 24px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: var(--shadow-lg); text-align: center;
+  max-width: min(380px, 88vw);
+}
+.tree-loading.soft .tree-loading-box { background: rgba(255,255,255,.92); }
+.tree-loading-spinner {
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 3px solid #cfdae4; border-top-color: var(--accent);
+  animation: treeSpin .9s linear infinite;
+}
+@keyframes treeSpin { to { transform: rotate(360deg); } }
+.tree-loading-text { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); }
+.tree-loading-sub { margin: 0; font-size: 12.5px; color: var(--muted); }
+.tree-loading .btn { margin-top: 4px; }
+
+/* Finché l'albero non è disegnato i controlli che modificano la vista restano spenti */
+body.app-loading #searchToggle,
+body.app-loading #searchBox,
+body.app-loading #viewModes,
+body.app-loading #btnAdd,
+body.app-loading #btnMoreToggle,
+body.app-loading #moreMenu,
+body.app-loading #btnTheme,
+body.app-loading #zoomCtl,
+body.app-loading .hint-pan,
+body.app-loading #minimap,
+body.app-loading #legend { opacity: .4; pointer-events: none; }
+
+html[data-theme="dark"] .tree-loading { background: rgba(20,25,30,.96); }
+html[data-theme="dark"] .tree-loading.timed-out { background: rgba(20,25,30,.88); }
+html[data-theme="dark"] .tree-loading-box { background: #1c2128; border-color: #2d3540; }
+html[data-theme="dark"] .tree-loading.soft .tree-loading-box { background: rgba(28,33,40,.94); }
+html[data-theme="dark"] .tree-loading-spinner { border-color: #39454f; border-top-color: #7cc0ea; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tree-loading-spinner { animation: none; border-top-color: #cfdae4; }
+}
+

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Albero Genealogico — Caroti Ghelli</title>
-  <link rel="stylesheet" href="styles.css?v=46" />
+  <link rel="stylesheet" href="styles.css?v=49" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body>
@@ -94,6 +94,16 @@
       <svg id="links" class="links" xmlns="http://www.w3.org/2000/svg"></svg>
       <div id="cards" class="cards"></div>
     </div>
+    <!-- Indicatore di caricamento: resta visibile finché l'albero non è disegnato.
+         "soft" = è già visibile la copia locale e si stanno solo aggiornando i dati. -->
+    <div id="treeLoading" class="tree-loading" role="status" aria-live="polite">
+      <div class="tree-loading-box">
+        <div class="tree-loading-spinner" aria-hidden="true"></div>
+        <p id="treeLoadingText" class="tree-loading-text">Caricamento dell'albero…</p>
+        <p id="treeLoadingSub" class="tree-loading-sub">Recupero dei dati da Firebase</p>
+        <button id="treeLoadingRetry" class="btn btn-primary" hidden>Riprova</button>
+      </div>
+    </div>
     <div id="emptyHint" class="empty-hint" hidden>
       <p>L'albero è vuoto.</p>
       <p>Premi <strong>+ Persona</strong> per iniziare, oppure <strong>Importa GEDCOM</strong>.</p>
@@ -108,6 +118,16 @@
     <div id="minimap" class="minimap">
       <button id="minimapToggle" class="mm-toggle" title="Mostra/nascondi minimappa">🗺</button>
       <div class="mm-canvas-wrap"><canvas id="minimapCanvas" width="150" height="100"></canvas></div>
+    </div>
+    <div id="renderError" class="render-error" hidden>
+      <div class="render-error-box">
+        <p><strong>Impossibile disegnare l'albero.</strong></p>
+        <p class="render-error-sub">Si è verificato un problema nel calcolo di questa vista.</p>
+        <div class="render-error-actions">
+          <button id="renderRetry" class="btn btn-primary">Riprova</button>
+          <button id="renderPrincipal" class="btn">Torna a Pietro</button>
+        </div>
+      </div>
     </div>
     <div id="legend" class="legend collapsed">
       <div class="legend-body">
@@ -246,7 +266,7 @@
 
   <script src="firebase-config.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="gedcom.js?v=46"></script>
-  <script src="app.js?v=46"></script>
+  <script src="gedcom.js?v=49"></script>
+  <script src="app.js?v=49"></script>
 </body>
 </html>
