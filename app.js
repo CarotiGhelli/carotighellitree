@@ -790,7 +790,9 @@
   //   'family'      -> focus + N generazioni su/giù (default navigabile)
   //   'ancestors'   -> solo ascendenti del focus
   //   'descendants' -> solo discendenti del focus
-  const VIEWSTATE_KEY = "albero-viewstate-v2";
+  // v3: il punto di partenza è cambiato (famiglia di Giovanni Caroti), quindi si
+  // ignorano le preferenze salvate dalle versioni precedenti.
+  const VIEWSTATE_KEY = "albero-viewstate-v3";
   const viewState = { mode: "family", focusId: null, upGens: 2, downGens: 2, expUp: {}, expDown: {}, colUp: {}, colDown: {} };
   function saveViewState() { try { localStorage.setItem(VIEWSTATE_KEY, JSON.stringify(viewState)); } catch (_) {} }
   function loadViewState() {
@@ -925,14 +927,22 @@
     }
     saveViewState(); render(true);
   }
-  // Persona di default: chi ha SIA genitori SIA figli nell'albero (una generazione
-  // "cerniera" con una bella famiglia attorno), preferendo la più recente.
+  // Persona di partenza dell'albero: Giovanni Caroti (1869 ca., Ponsacco) con moglie
+  // e figli. Tra gli omonimi si preferisce quello che ha davvero una famiglia
+  // nell'albero (figli e coniuge). Se non c'è, si ripiega su una generazione
+  // "cerniera" (con genitori e figli) il più recente possibile.
   function pickDefaultFocus() {
     if (!state.persons.length) return null;
-    // Punto di partenza dell'albero: Carlo Caroti Ghelli (capostipite della famiglia).
-    const carlo = state.persons.find((p) => hasName(p, "carlo", "caroti ghelli"));
-    if (carlo) return carlo.id;
     const g = buildGraph();
+    let giovanni = null, johnScore = -1;
+    for (const p of state.persons) {
+      if (!hasName(p, "giovanni", "caroti")) continue;
+      // 2 punti per i figli, 1 per il coniuge: vince quello con la famiglia più ricca
+      // (a pari merito resta il primo trovato).
+      const score = (g.child[p.id].length ? 2 : 0) + (g.spouse[p.id].length ? 1 : 0);
+      if (score > johnScore) { johnScore = score; giovanni = p; }
+    }
+    if (giovanni) return giovanni.id;
     let best = state.persons[0].id, bestScore = -Infinity;
     for (const p of state.persons) {
       const score = (g.parent[p.id].length ? 1000 : 0) + (g.child[p.id].length ? 1000 : 0) + (yearOf(p.birth) || 0);
@@ -1431,10 +1441,27 @@
     return firstToken === first && norm(p.last || "") === last;
   }
 
-  // Persona principale (Pietro Caroti Ghelli): punto di ritorno del pulsante ◎.
-  function principalId() {
-    const p = state.persons.find((x) => hasName(x, "pietro", "caroti ghelli"));
-    return p ? p.id : pickDefaultFocus();
+  // Punto di partenza / ritorno (🏠, ◎, "Torna all'inizio").
+  function homeId() {
+    return pickDefaultFocus();
+  }
+
+  // 🏠 Home: riporta al punto di partenza da qualunque punto ci si sia persi,
+  // ristabilendo la vista "Famiglia" con la finestra standard (2 generazioni su).
+  function goHome() {
+    const id = homeId();
+    if (!id) return;
+    viewState.mode = "family";
+    viewState.focusId = id;
+    viewState.upGens = 2; viewState.downGens = 2;
+    viewState.expUp = {}; viewState.expDown = {}; viewState.colUp = {}; viewState.colDown = {};
+    saveViewState();
+    render(true);
+    // Stessa inquadratura della prima apertura: zoom standard e persona al centro,
+    // qualunque zoom/posizione si fosse lasciato.
+    view.scale = 0.9;
+    setTimeout(() => centerOnPerson(id, true), 30);
+    updateViewChrome();
   }
 
   // Carta dell'indice dei capostipiti: clic = scheda di sola lettura (come ovunque).
@@ -3709,13 +3736,15 @@
     if (zi) zi.addEventListener("click", () => zoomCenter(1.2));
     if (zo) zo.addEventListener("click", () => zoomCenter(1 / 1.2));
     if (zf) zf.addEventListener("click", () => fitToScreen(true));
-    if (zg) zg.addEventListener("click", () => { const pid = principalId(); if (pid) setFocus(pid); });
+    if (zg) zg.addEventListener("click", goHome);
+    const bh = $("#btnHome");
+    if (bh) bh.addEventListener("click", goHome);
     // Recupero da errore di disegno
     const loadingRetry = $("#treeLoadingRetry");
     if (loadingRetry) loadingRetry.addEventListener("click", () => { loadingRetry.disabled = true; location.reload(); });
     const rRetry = $("#renderRetry"), rPrincipal = $("#renderPrincipal");
     if (rRetry) rRetry.addEventListener("click", () => { const b = $("#renderError"); if (b) b.hidden = true; render(true); const pid = viewState.focusId; if (pid) centerOnPerson(pid, true); else fitToScreen(true); });
-    if (rPrincipal) rPrincipal.addEventListener("click", () => { const b = $("#renderError"); if (b) b.hidden = true; const pid = principalId(); if (pid) setFocus(pid); });
+    if (rPrincipal) rPrincipal.addEventListener("click", () => { const b = $("#renderError"); if (b) b.hidden = true; goHome(); });
     $("#modalClose").addEventListener("click", closeModal);
     // Scheda persona: chiusura con X, clic fuori (overlay) o tasto Esc.
     $("#detailClose").addEventListener("click", closeDetail);

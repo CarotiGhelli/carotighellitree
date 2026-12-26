@@ -36,6 +36,8 @@ html, body {
 .logo { font-size: 22px; }
 .brand-text { font-size: 17px; }
 .toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; }
+/* Pulsante Home: sempre visibile, anche per gli ospiti in sola lettura. */
+.home-btn { font-size: 16px; padding: 6px 9px; margin-left: 2px; }
 .focus-label { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1250px) { .brand-text, .focus-label { display: none; } }
 .sep { width: 1px; height: 26px; background: var(--line); }

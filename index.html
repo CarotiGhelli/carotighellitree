@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Albero Genealogico — Caroti Ghelli</title>
-  <link rel="stylesheet" href="styles.css?v=54" />
+  <link rel="stylesheet" href="styles.css?v=55" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
 <body class="readonly">
@@ -16,6 +16,7 @@
     </div>
 
     <div class="toolbar-actions">
+      <button id="btnHome" class="btn btn-icon home-btn" title="Torna al punto di partenza (famiglia di Giovanni Caroti)" aria-label="Torna al punto di partenza">🏠</button>
       <button id="searchToggle" class="btn btn-icon search-toggle" title="Cerca">🔍</button>
       <div class="search-wrap">
         <input id="searchBox" type="search" placeholder="🔍 Nome, luogo, anno…" autocomplete="off" />
@@ -116,7 +117,7 @@
       <button id="zoomIn" class="zc-btn" title="Ingrandisci">＋</button>
       <button id="zoomOut" class="zc-btn" title="Riduci">－</button>
       <button id="zoomFit" class="zc-btn" title="Adatta allo schermo">⤢</button>
-      <button id="zoomFocus" class="zc-btn" title="Torna alla persona principale">◎</button>
+      <button id="zoomFocus" class="zc-btn" title="Torna al punto di partenza">◎</button>
     </div>
     <div id="minimap" class="minimap">
       <button id="minimapToggle" class="mm-toggle" title="Mostra/nascondi minimappa" aria-expanded="true"><span class="mm-label">Mappa</span><span class="mm-chev">▾</span></button>
@@ -128,7 +129,7 @@
         <p class="render-error-sub">Si è verificato un problema nel calcolo di questa vista.</p>
         <div class="render-error-actions">
           <button id="renderRetry" class="btn btn-primary">Riprova</button>
-          <button id="renderPrincipal" class="btn">Torna a Pietro</button>
+          <button id="renderPrincipal" class="btn">Torna all'inizio</button>
         </div>
       </div>
     </div>
@@ -281,7 +282,7 @@
 
   <script src="firebase-config.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="gedcom.js?v=54"></script>
-  <script src="app.js?v=54"></script>
+  <script src="gedcom.js?v=55"></script>
+  <script src="app.js?v=55"></script>
 </body>
 </html>

@@ -50,6 +50,9 @@ push su GitHub.
 - **Esporta GEDCOM**: scarica l'albero in `.ged`, riapribile su altri programmi.
 - **Backup / Ripristina**: salva o ricarica una copia completa in `.json`.
 - **Zoom** `+ / − / ⤢` (adatta), **trascina** per spostare, **rotellina** per zoomare.
+- **Punto di partenza**: l'albero si apre sulla **famiglia di Giovanni Caroti**. Se ti perdi
+girando per l'albero, il pulsante **🏠** in alto a sinistra (oppure **◎** in basso a destra)
+ti riporta subito lì: vista standard, Giovanni Caroti al centro, con moglie e figli.
 - **Svuota**: cancella tutto (fai prima un Backup!).
 
 ## Accesso
