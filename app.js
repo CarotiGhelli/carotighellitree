@@ -63,6 +63,24 @@
     const s = (f ? f[0] : "") + (l ? l[0] : "");
     return (s || "?").toUpperCase();
   }
+  // Tema chiaro/scuro (ricordato in localStorage; altrimenti segue il sistema).
+  const THEME_KEY = "albero-theme";
+  function applyTheme(t) {
+    const dark = t === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    const b = document.getElementById("btnTheme");
+    if (b) { b.textContent = dark ? "☀️" : "🌙"; b.title = dark ? "Tema chiaro" : "Tema scuro"; }
+  }
+  function initTheme() {
+    let t = null; try { t = localStorage.getItem(THEME_KEY); } catch (_) {}
+    if (t !== "dark" && t !== "light") t = (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+    applyTheme(t);
+  }
+  function toggleTheme() {
+    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch (_) {}
+  }
   function familiesAsSpouse(id) { return state.families.filter((f) => f.husb === id || f.wife === id); }
   function familyAsChild(id) { return state.families.find((f) => f.children.includes(id)); }
   function partnerOf(famId, pid) { const f = findFamily(famId); return f ? (f.husb === pid ? f.wife : f.husb) : null; }
@@ -1081,7 +1099,7 @@
       }
     }
     const labelsSvg = labels.map((l) =>
-      `<text x="${l.x.toFixed(1)}" y="${(l.y - 3).toFixed(1)}" font-size="8" text-anchor="middle" fill="#6b7785" paint-order="stroke" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round">${l.text}</text>`
+      `<text class="marriage-label" x="${l.x.toFixed(1)}" y="${(l.y - 3).toFixed(1)}" text-anchor="middle">${l.text}</text>`
     ).join("");
     const linksSvg = segs.map((s) =>
       `<line x1="${s.x1.toFixed(1)}" y1="${s.y1.toFixed(1)}" x2="${s.x2.toFixed(1)}" y2="${s.y2.toFixed(1)}" stroke="#9aa7b2" stroke-width="2" stroke-linecap="round"/>`
@@ -2440,6 +2458,7 @@
       e.preventDefault();
       const id = row.dataset.id;
       box.value = ""; hide(); box.blur();
+      const swrap = document.querySelector(".search-wrap"); if (swrap) swrap.classList.remove("open");
       if (viewState.mode !== "all") { setFocus(id); return; } // in modalità focus, ri-centra su di lei
       if (lastLayout && lastLayout.pos[id]) centerOnPerson(id);
       else openFocus(id); // nascosta dalla linea genealogica: mostra la famiglia stretta
@@ -3022,6 +3041,11 @@
 
   // ============================================================ EVENTI UI
   function bindUI() {
+    // Tema chiaro/scuro e ricerca a icona su mobile
+    initTheme();
+    const themeBtn = $("#btnTheme"); if (themeBtn) themeBtn.addEventListener("click", toggleTheme);
+    const stoggle = $("#searchToggle"), swrap = document.querySelector(".search-wrap");
+    if (stoggle && swrap) stoggle.addEventListener("click", () => { const open = swrap.classList.toggle("open"); if (open) { const b = $("#searchBox"); if (b) setTimeout(() => b.focus(), 30); } });
     // Menu "⋯" (mobile): raccoglie le azioni secondarie della toolbar. Su desktop
     // il pulsante è nascosto via CSS e questo codice non ha alcun effetto visibile.
     const moreToggle = $("#btnMoreToggle"), moreMenu = $("#moreMenu");

@@ -577,3 +577,85 @@ html, body {
 .zc-btn:active { transform: translateY(1px); }
 @media (max-width: 700px) { .zc-btn { width: 44px; height: 44px; font-size: 20px; } }
 
+/* Etichetta anno di matrimonio (chiaro/scuro) */
+.marriage-label { font-size: 8px; fill: #6b7785; stroke: #ffffff; stroke-width: 2.5; paint-order: stroke; stroke-linejoin: round; }
+
+/* ---------- Ricerca a icona su mobile ---------- */
+.search-toggle { display: none; }
+
+/* ---------- Modalità scura ---------- */
+html[data-theme="dark"] {
+  --bg: #14181d;
+  --panel: #1c2128;
+  --ink: #e6edf3;
+  --muted: #9aa7b2;
+  --line: #2d3540;
+  --male: #4bb7e0;
+  --male-bg: #16242c;
+  --female: #ea9bb2;
+  --female-bg: #2a1e23;
+  --unknown: #6b7785;
+  --unknown-bg: #222831;
+  --accent: #4d8dff;
+  --danger: #ff6b60;
+  --shadow: 0 2px 8px rgba(0,0,0,.55);
+  --shadow-lg: 0 12px 44px rgba(0,0,0,.65);
+}
+html[data-theme="dark"] .viewport { background: radial-gradient(circle, #2a323b 1px, transparent 1px) 0 0 / 26px 26px; }
+html[data-theme="dark"] .btn { background: #242b34; color: var(--ink); }
+html[data-theme="dark"] .btn:hover { background: #2c343e; border-color: #3a434f; }
+html[data-theme="dark"] .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+html[data-theme="dark"] .btn-primary:hover { background: #3b78e0; }
+html[data-theme="dark"] .btn-danger { color: #ff8a80; border-color: #5a3330; }
+html[data-theme="dark"] .btn-danger:hover { background: #3a2220; }
+html[data-theme="dark"] .btn.active { background: #3a2f14; border-color: #8a6400; color: #ffcf80; }
+html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background: #20262e; color: var(--ink); border-color: var(--line); }
+html[data-theme="dark"] .view-modes .vm { background: #242b34; color: var(--ink); }
+html[data-theme="dark"] .view-modes .vm:hover { background: #2c343e; }
+html[data-theme="dark"] .focus-label { background: #1b2740; border-color: #2b3a5a; color: #9db8ff; }
+html[data-theme="dark"] .search-results, html[data-theme="dark"] .modal-box { background: var(--panel); }
+html[data-theme="dark"] .card { background: var(--panel); }
+html[data-theme="dark"] .card .avatar { background-color: #2a323b; }
+html[data-theme="dark"] .card.deceased { background: #20262e; }
+html[data-theme="dark"] .card.deceased.male { background: #1a232a; border-color: #3f5a66; }
+html[data-theme="dark"] .card.deceased.female { background: #241c20; border-color: #5e4650; }
+html[data-theme="dark"] .card.deceased .name { color: #c2ccd6; }
+html[data-theme="dark"] .add-btn, html[data-theme="dark"] .collapse-btn, html[data-theme="dark"] .branch-arrow { background: #242b34; border-color: var(--line); color: #9db8ff; }
+html[data-theme="dark"] .add-btn:hover, html[data-theme="dark"] .branch-arrow:hover { background: var(--accent); color: #fff; }
+html[data-theme="dark"] .minimap { background: rgba(20,24,29,.92); }
+html[data-theme="dark"] .mm-toggle, html[data-theme="dark"] .zc-btn, html[data-theme="dark"] .legend-toggle { background: #242b34; color: var(--ink); border-color: var(--line); }
+html[data-theme="dark"] .mm-toggle:hover, html[data-theme="dark"] .zc-btn:hover { background: #2c343e; }
+html[data-theme="dark"] .legend-body { background: rgba(20,24,29,.96); border-color: var(--line); color: var(--ink); }
+html[data-theme="dark"] .select-bar { background: var(--panel); }
+html[data-theme="dark"] .detail-fact, html[data-theme="dark"] .rel-item, html[data-theme="dark"] .stat, html[data-theme="dark"] .focus-me { background: #20262e; border-color: var(--line); }
+html[data-theme="dark"] .mini-person:hover { background: #242c35; }
+html[data-theme="dark"] .hint-pan { background: rgba(20,24,29,.7); }
+html[data-theme="dark"] .hist-row, html[data-theme="dark"] .ver-row, html[data-theme="dark"] .stats-row, html[data-theme="dark"] .check-row, html[data-theme="dark"] .dupe-row, html[data-theme="dark"] .merge-fam-row, html[data-theme="dark"] .merge-field { border-color: var(--line); }
+html[data-theme="dark"] .marriage-label { fill: #c7d0d8; stroke: #14181d; }
+/* Correzioni di specificità: mantieni tinti uomo/donna e la vista attiva */
+html[data-theme="dark"] .card.male { background: var(--male-bg); border-color: var(--male); }
+html[data-theme="dark"] .card.female { background: var(--female-bg); border-color: var(--female); }
+html[data-theme="dark"] .card.unknown { background: var(--unknown-bg); }
+html[data-theme="dark"] .view-modes .vm.active { background: var(--accent); color: #fff; }
+html[data-theme="dark"] .detail-avatar, html[data-theme="dark"] .photo-preview { background-color: #2a323b; }
+
+/* ---------- Header su schermi stretti: ricerca a icona ---------- */
+@media (max-width: 700px) {
+  .search-toggle { display: inline-flex; }
+  .search-wrap { display: none; }
+  .search-wrap.open {
+    display: block; position: absolute; top: 100%; left: 8px; right: 8px; z-index: 90;
+    padding: 8px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; box-shadow: var(--shadow-lg);
+  }
+  .search-wrap.open input { width: 100%; }
+  .search-wrap.open .search-results { left: 0; right: 0; width: auto; }
+  .btn, .view-modes .vm { min-height: 40px; }
+}
+
+/* ---------- Rispetta "prefers-reduced-motion" ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  .world.animating { transition: none !important; }
+}
+
