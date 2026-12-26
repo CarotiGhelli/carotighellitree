@@ -54,9 +54,16 @@ push su GitHub.
 
 ## Accesso
 - **Consultare l'albero è libero**: chiunque abbia il link può guardarlo senza accedere.
+  In questo stato il sito è in **sola lettura**: compaiono il badge **👁 Sola lettura**, la
+  scheda persona (ℹ), ricerca, statistiche ed esportazioni, ma **nessun comando di
+  modifica** (niente matite, niente "+ Persona", niente import/unioni/"Svuota albero").
 - **Per modificarlo** serve **accedere con Google** (pulsante "Accedi con Google" in alto a
-  destra), con un account nell'elenco delle persone autorizzate. Per aggiungere un
-  familiare, vedi le istruzioni in cima a `firestore.rules`.
+  destra), con un account nell'elenco delle persone autorizzate: oggi **solo
+  `pietrocarotighelli@gmail.com`**. Anche un altro account Google, una volta entrato, resta
+  in sola lettura (badge "(sola lettura)"). Per aggiungere un familiare, vedi le istruzioni
+  in cima a `firestore.rules`.
+- La protezione vera è nel server: le regole Firestore rifiutano **ogni** scrittura che non
+  arrivi dall'account autorizzato, anche se qualcuno prova a forzare l'interfaccia.
 
 ## Salvataggio
 Le modifiche sono salvate **automaticamente** su Firebase Firestore e sincronizzate in

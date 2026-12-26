@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Albero Genealogico — Caroti Ghelli</title>
-  <link rel="stylesheet" href="styles.css?v=53" />
+  <link rel="stylesheet" href="styles.css?v=54" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
 </head>
-<body>
+<body class="readonly">
 
   <header class="toolbar">
     <div class="brand">
@@ -33,7 +33,7 @@
       <!-- Su schermi stretti questo blocco si raccoglie in un menu "⋯" (vedi CSS/JS):
            solo ricerca, modalità, + Persona, zoom e login restano sempre visibili. -->
       <div id="moreMenu" class="more-menu">
-        <label class="btn" title="Importa un file GEDCOM (.ged)">
+        <label id="labGedcom" class="btn" title="Importa un file GEDCOM (.ged)">
           Importa GEDCOM
           <input type="file" id="fileGedcom" accept=".ged,.gedcom,text/plain" hidden />
         </label>
@@ -42,7 +42,7 @@
         <span class="sep"></span>
 
         <button id="btnExportJson" class="btn">Backup</button>
-        <label class="btn">
+        <label id="labJson" class="btn">
           Ripristina
           <input type="file" id="fileJson" accept=".json,application/json" hidden />
         </label>
@@ -64,7 +64,7 @@
         <button id="btnPng" class="btn btn-icon" title="Scarica un'immagine PNG dell'albero">📷<span class="more-label">Esporta PNG</span></button>
         <button id="btnPrint" class="btn btn-icon" title="Stampa l'albero o salvalo in PDF">🖨️<span class="more-label">Stampa / PDF</span></button>
 
-        <span class="sep"></span>
+        <span id="sepDanger" class="sep"></span>
         <span class="menu-danger-label">Zona pericolosa</span>
         <button id="btnReset" class="btn btn-danger">🗑 Svuota albero</button>
       </div>
@@ -107,7 +107,7 @@
     </div>
     <div id="emptyHint" class="empty-hint" hidden>
       <p>L'albero è vuoto.</p>
-      <p>Premi <strong>+ Persona</strong> per iniziare, oppure <strong>Importa GEDCOM</strong>.</p>
+      <p id="emptyHintHow">Premi <strong>+ Persona</strong> per iniziare, oppure <strong>Importa GEDCOM</strong>.</p>
     </div>
     <div class="hint-pan">Trascina per spostare · rotellina/pizzico per zoom · clic = famiglia · doppio clic = centra · ℹ = scheda</div>
     <div id="viewCaption" class="view-caption" hidden></div>
@@ -281,7 +281,7 @@
 
   <script src="firebase-config.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="gedcom.js?v=53"></script>
-  <script src="app.js?v=53"></script>
+  <script src="gedcom.js?v=54"></script>
+  <script src="app.js?v=54"></script>
 </body>
 </html>

@@ -128,6 +128,21 @@
     return !!(u && u.email && ALLOWED_EDITOR_EMAILS.includes(u.email.toLowerCase()));
   }
 
+  // Vero solo per l'account autorizzato: è l'unico che può creare/modificare/eliminare.
+  // Tutti gli altri (ospiti non autenticati o account Google diversi) sono in sola lettura.
+  function canEdit() { return isAuthorizedEditor(currentUser); }
+
+  // Mostra/nasconde TUTTI i comandi di modifica. Il corpo della pagina parte già con la
+  // classe "readonly" (index.html): finché non è certo che l'editor sia autenticato,
+  // nessuno vede matite, "+ Persona", import, unioni o "Svuota albero".
+  // La protezione vera resta comunque nelle regole Firestore (firestore.rules).
+  function applyEditPermissions() {
+    const editable = canEdit();
+    document.body.classList.toggle("readonly", !editable);
+    const chip = document.getElementById("roChip");
+    if (chip) chip.hidden = editable;
+  }
+
   function signInWithGoogle() {
     if (!window.auth) return;
     const provider = new firebase.auth.GoogleAuthProvider();
@@ -182,11 +197,19 @@
       btn.addEventListener("click", signOutGoogle);
       el.appendChild(span); el.appendChild(btn);
     } else {
+      // Ospite: sola lettura. Il pulsante di accesso serve solo all'editor dell'albero.
+      const chip = document.createElement("span");
+      chip.id = "roChip";
+      chip.className = "ro-chip";
+      chip.title = "Sola lettura: le modifiche sono riservate all'account dell'albero";
+      chip.innerHTML = `<span aria-hidden="true">👁</span><span class="ro-chip-t">Sola lettura</span>`;
       const btn = document.createElement("button");
-      btn.className = "btn btn-sm"; btn.textContent = "Accedi con Google";
+      btn.className = "btn btn-sm btn-login"; btn.textContent = "Accedi con Google";
+      btn.title = "Accesso riservato a chi gestisce l'albero";
       btn.addEventListener("click", signInWithGoogle);
-      el.appendChild(btn);
+      el.appendChild(chip); el.appendChild(btn);
     }
+    applyEditPermissions();
   }
 
   function initAuth() {
@@ -435,6 +458,9 @@
 
   function save(label) {
     if (!window.db) return;
+    // Doppia protezione: anche se un comando di modifica sfuggisse al controllo
+    // dell'interfaccia, da qui non parte nessuna scrittura se non è l'editor autorizzato.
+    if (!canEdit()) { console.warn("Scrittura bloccata: utente in sola lettura"); return; }
     sessionChanged = true;
     updateUndoState();
     clearTimeout(saveTimer);
@@ -1843,6 +1869,9 @@
 
   // ============================================================ EDITOR
   function openEditor(id) {
+    // Unico ingresso in modifica: riservato all'account autorizzato. Gli ospiti
+    // possono solo leggere (scheda ℹ, albero, statistiche, esportazioni).
+    if (!canEdit()) { showToast("Sola lettura: le modifiche sono riservate all'account dell'albero", 4000); return; }
     const p = findPerson(id); if (!p) return;
     closeDetail(); // la scheda di lettura e la modifica non stanno mai aperte insieme
     editingId = id; tempPhoto = p.photo || null;
@@ -2657,10 +2686,10 @@
       <div class="dupe-row">
         <div><b>${escapeHtml(fullName(a))}</b><br><span class="mini-extra">${escapeHtml(formatDates(a) || "—")}</span></div>
         <div><b>${escapeHtml(fullName(b))}</b><br><span class="mini-extra">${escapeHtml(formatDates(b) || "—")}</span></div>
-        <button class="btn btn-sm" data-a="${a.id}" data-b="${b.id}">Confronta</button>
+        ${canEdit() ? `<button class="btn btn-sm" data-a="${a.id}" data-b="${b.id}">Confronta</button>` : ""}
       </div>`).join("");
     const html = pairs.length
-      ? `<p class="focus-none">${pairs.length} coppie con stesso nome (anche con nomi tra virgolette) e date uguali/simili. Controlla e unisci quelle giuste.</p>${rows}`
+      ? `<p class="focus-none">${pairs.length} coppie con stesso nome (anche con nomi tra virgolette) e date uguali/simili.${canEdit() ? " Controlla e unisci quelle giuste." : " Elenco in sola lettura."}</p>${rows}`
       : `<p class="focus-none">Nessun possibile doppione trovato 🎉</p>`;
     const body = openModal("Possibili doppioni", html);
     body.querySelectorAll(".dupe-row button").forEach((btn) => btn.addEventListener("click", () => { closeModal(); openMerge(btn.dataset.a, btn.dataset.b); }));
