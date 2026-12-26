@@ -1676,7 +1676,7 @@
     const w = maxX - minX, h = maxY - minY;
     const vw = viewportEl.clientWidth, vh = viewportEl.clientHeight;
     // Margini per non finire sotto header, hint, legenda o minimappa.
-    const topInset = 48, leftInset = 16, bottomInset = 20, rightInset = 16;
+    const topInset = 56, leftInset = 16, bottomInset = 20, rightInset = 16;
     const mm = document.getElementById("minimap");
     const mmVisible = !!(mm && !mm.classList.contains("collapsed") && getComputedStyle(mm).display !== "none");
     const lg = document.getElementById("legend");
@@ -1685,7 +1685,8 @@
     const lgH = lgVisible ? (lg.offsetHeight + 24) : 0;
     const panelW = document.body.classList.contains("panel-open") ? Math.min(420, vw * 0.92) + 16 : 0;
     const extraR = Math.max(mmW, panelW);
-    const extraB = Math.max(lgH, mmVisible ? 100 : 0);
+    // Riserva sempre una striscia in basso per i pulsanti chiusi Legenda/Mappa.
+    const extraB = Math.max(lgH, mmVisible ? 100 : 0, 48);
     const availW = Math.max(120, vw - leftInset - rightInset - extraR);
     const availH = Math.max(120, vh - topInset - bottomInset - extraB);
     const fitScale = Math.min(availW / w, availH / h, 1.6);
